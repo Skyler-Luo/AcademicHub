@@ -8,11 +8,15 @@
   </p>
 
   <p>
+    <a href="#project-intro">项目简介</a> •
     <a href="#features">功能特性</a> •
     <a href="#tech-stack">技术栈</a> •
     <a href="#getting-started">快速开始</a> •
     <a href="#project-structure">项目结构</a> •
-    <a href="#deployment">部署建议</a>
+    <a href="#deployment">部署建议</a> •
+    <a href="#common-config">常见配置</a> •
+    <a href="#contributing">贡献</a> •
+    <a href="#license">许可证</a>
   </p>
 
   <p>
@@ -26,13 +30,13 @@
 
 ---
 
-## 📖 项目简介
+<h2 id="project-intro">📖 项目简介</h2>
 
 **AcademicHub** 专为高校计算机视觉实验室（CV Lab）及科研团队量身打造。它不仅仅是一个展示实验室成果的门户网站，更是一个集成了内部协作、资源管理、学术交流的综合性数字化平台。
 
 项目采用前后端分离架构，前端基于 **Vue 3** 生态构建，提供流畅的交互体验；后端基于 **Django 5** 与 **DRF**，确保系统的稳健与可扩展性。
 
-## ✨ 功能特性
+<h2 id="features">✨ 功能特性</h2>
 
 ### 🌏 公共门户
 旨在提升实验室的学术影响力与对外形象。
@@ -72,7 +76,7 @@
     *   个人维度的活跃度分析。
     *   实验室维度的成果统计图表 (ECharts)。
 
-## 🛠 技术栈
+<h2 id="tech-stack">🛠 技术栈</h2>
 
 <table width="100%">
   <tr>
@@ -105,7 +109,7 @@
   </tr>
 </table>
 
-## 🚀 快速开始
+<h2 id="getting-started">🚀 快速开始</h2>
 
 ### 环境要求
 *   **Python**: 3.10 或更高版本
@@ -114,7 +118,7 @@
 ### 1. 后端设置
 
 ```bash
-# 1. 克隆项目 (如果是从仓库下载)
+# 1. 克隆项目
 git clone https://github.com/yourusername/AcademicHub.git
 cd AcademicHub
 
@@ -192,29 +196,7 @@ AcademicHub/
 └── 📄 requirements.txt    # 后端依赖列表
 ```
 
-<h2 id="management-commands">💻 常用管理命令 (Management Commands)</h2>
-
-项目包含了一些自定义的 Django 管理命令，用于维护和初始化系统：
-
-*   **填充测试数据**:
-    ```bash
-    python manage.py seed_public_content
-    ```
-    生成初始的新闻、研究方向、团队成员等公共门户内容。
-
-*   **更新文章字数**:
-    ```bash
-    python manage.py update_word_count
-    ```
-    重新计算并更新所有文章的字数统计。
-
-*   **发送日程提醒**:
-    ```bash
-    python manage.py send_event_reminders
-    ```
-    检查即将到期的日程，并通过邮件发送提醒（建议配合 Crontab 使用）。
-
-## 🚀 部署建议
+<h2 id="deployment">🚀 部署建议</h2>
 
 ### 生产环境配置
 在生产环境中，请修改 `AcademicHub/settings.py`：
@@ -236,7 +218,7 @@ AcademicHub/
     ```
     将 `dist` 目录部署到 Nginx，并配置反向代理指向 Django 后端。
 
-## ⚙️ 常见配置
+<h2 id="common-config">⚙️ 常见配置</h2>
 
 ### 跨域配置
 在开发环境中，前端通常运行在 `8080` 或 `5173` 端口。请在 `AcademicHub/settings.py` 中确认：
@@ -253,7 +235,7 @@ CORS_ALLOWED_ORIGINS = [
 ### 数据库切换
 默认使用 **SQLite**，适合开发和轻量级部署。如需切换到 **PostgreSQL** 或 **MySQL**，请在 `AcademicHub/settings.py` 中修改 `DATABASES` 配置，并安装相应的 Python 驱动 (如 `psycopg2` 或 `mysqlclient`)。
 
-## 🤝 贡献
+<h2 id="contributing">🤝 贡献</h2>
 
 欢迎提交 Issue 和 Pull Request！
 
@@ -263,12 +245,12 @@ CORS_ALLOWED_ORIGINS = [
 4.  推送到分支 (`git push origin feature/AmazingFeature`)
 5.  提交 Pull Request
 
-## 📄 许可证
+<h2 id="license">📄 许可证</h2>
 
 本项目基于 Apache License 2.0 许可证开源。详情请参阅 [LICENSE](LICENSE) 文件。
 
 ---
 
 <div align="center">
-  <p>Made with ❤️ by AcademicHub Team</p>
+  <p>Made with ❤️ by Skyler-Luo</p>
 </div>
