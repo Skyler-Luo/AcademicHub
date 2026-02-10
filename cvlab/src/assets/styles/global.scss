@@ -1,0 +1,297 @@
+/* 全局样式变量 */
+:root {
+    --primary-color: #1a56db;
+    --secondary-color: #4f46e5;
+    --accent-color: #ff9900;
+    --text-color: #374151;
+    --light-bg: #f9fafb;
+    --light-bg-alt: #f3f4f6;
+    --white-bg: #ffffff;
+    --primary-bg-soft: rgba(26, 86, 219, 0.05);
+    --accent-bg-soft: rgba(255, 153, 0, 0.05);
+    --border-color: #e5e7eb;
+    --info-color: #6b7280;
+    --section-padding: 40px 0 32px;
+    --border-radius: 12px;
+    --box-shadow: 0 15px 30px -8px rgba(0, 0, 0, 0.12);
+    --gradient-blue: linear-gradient(135deg, #1a56db, #4f46e5);
+    --gradient-orange: linear-gradient(135deg, #ff9900, #ff6a00);
+    --gradient-mixed: linear-gradient(135deg, #4f46e5, #ff9900);
+}
+
+/* 全局基础样式 */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: 'PingFang SC', 'Microsoft YaHei', Arial, sans-serif;
+    color: var(--text-color);
+    background-color: #ffffff;
+    line-height: 1.6;
+    font-size: 16px;
+}
+
+a {
+    text-decoration: none;
+    color: var(--primary-color);
+    transition: color 0.3s ease;
+}
+
+a:hover {
+    color: var(--accent-color);
+}
+
+.container {
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 20px;
+}
+
+.section {
+    padding: var(--section-padding);
+    position: relative;
+    overflow: hidden;
+}
+
+.section > .container {
+    position: relative;
+    z-index: 2;
+}
+
+.section-title {
+    font-size: 2.6rem;
+    margin-bottom: 26px;
+    text-align: center;
+    position: relative;
+    font-weight: 700;
+
+    &::after {
+        content: '';
+        position: absolute;
+        bottom: -8px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 100px;
+        height: 4px;
+        background: var(--gradient-mixed);
+        border-radius: 4px;
+    }
+}
+
+/* 全局动画效果样式 */
+.animate-on-scroll {
+    opacity: 0;
+    transform: translateY(40px);
+    transition: all 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+
+    &.visible {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.delay-100 {
+    transition-delay: 0.1s;
+}
+
+.delay-200 {
+    transition-delay: 0.2s;
+}
+
+.delay-300 {
+    transition-delay: 0.3s;
+}
+
+.delay-400 {
+    transition-delay: 0.4s;
+}
+
+.hover-3d {
+    transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+
+    &:hover {
+        box-shadow: 0 25px 50px rgba(0, 0, 0, 0.15);
+    }
+}
+
+/* 装饰元素样式 */
+.decoration-circle {
+    position: absolute;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.1);
+    z-index: -1;
+}
+
+.bg-pattern {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0.4;
+    background-image: radial-gradient(#1a56db 1px, transparent 1px);
+    background-size: 20px 20px;
+    pointer-events: none;
+}
+
+.parallax-element {
+    will-change: transform;
+    transition: transform 0.1s linear;
+}
+
+.rotate-on-scroll {
+    will-change: transform;
+    transition: transform 0.1s linear;
+}
+
+/* 页面头部通用样式 */
+.page-header {
+    position: relative;
+    background: linear-gradient(135deg, #1a56db 0%, #4f46e5 100%);
+    color: white;
+    padding: 120px 0 80px;
+    text-align: center;
+    overflow: hidden;
+    z-index: 1;
+}
+
+.header-content {
+    position: relative;
+    z-index: 2;
+    max-width: 800px;
+    margin: 0 auto;
+}
+
+.page-title {
+    font-size: 3rem;
+    margin-bottom: 1rem;
+}
+
+.page-description {
+    font-size: 1.2rem;
+    opacity: 0.9;
+    max-width: 600px;
+    margin: 0 auto;
+}
+
+/* 响应式设计 */
+@media (max-width: 1200px) {
+    .container {
+        max-width: 960px;
+    }
+}
+
+@media (max-width: 992px) {
+    .container {
+        max-width: 720px;
+    }
+
+    .section {
+        padding: 30px 0 24px;
+    }
+
+    .section-title {
+        font-size: 2rem;
+
+        &::after {
+            width: 60px;
+        }
+    }
+}
+
+@media (max-width: 768px) {
+    .container {
+        max-width: 540px;
+    }
+
+    .section {
+        padding: 24px 0 20px;
+    }
+
+    .section-title {
+        font-size: 28px;
+    }
+
+    .page-title {
+        font-size: 2.2rem;
+    }
+}
+
+@media (max-width: 576px) {
+    .container {
+        padding: 0 15px;
+    }
+
+    .section {
+        padding: 20px 0 16px;
+    }
+
+    .section-title {
+        font-size: 24px;
+    }
+}
+
+@media (max-width: 480px) {
+    .section-title {
+        font-size: 1.8rem;
+        margin-bottom: 20px;
+    }
+}
+
+/* 自定义滚动条 */
+::-webkit-scrollbar {
+    width: 12px;
+    background-color: var(--light-bg);
+}
+
+::-webkit-scrollbar-thumb {
+    background: linear-gradient(to bottom, var(--primary-color), var(--secondary-color));
+    border-radius: 6px;
+    border: 3px solid var(--light-bg);
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(to bottom, var(--secondary-color), var(--primary-color));
+}
+
+::-webkit-scrollbar-track {
+    background-color: var(--light-bg);
+    border-radius: 6px;
+}
+
+/* 添加微妙的涟漪效果 */
+@keyframes ripple {
+    0% {
+        transform: translate(-50%, -50%) scale(0.9);
+        opacity: 0.5;
+    }
+
+    50% {
+        transform: translate(-50%, -50%) scale(1.1);
+        opacity: 0.8;
+    }
+
+    100% {
+        transform: translate(-50%, -50%) scale(0.9);
+        opacity: 0.5;
+    }
+}
+
+/* 添加微妙移动动画 */
+@keyframes subtle-shift {
+    0% {
+        background-position: 0 0;
+    }
+
+    50% {
+        background-position: 20px 10px;
+    }
+
+    100% {
+        background-position: 0 0;
+    }
+}

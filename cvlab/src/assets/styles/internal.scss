@@ -1,0 +1,549 @@
+/**
+ * 内部社区页面统一样式
+ * 确保所有内部页面使用一致的头部、卡片、按钮、表单样式
+ */
+
+// ==================== 变量定义 ====================
+:root {
+  // 内部页面专用变量
+  --internal-header-padding: 50px 0 40px;
+  --internal-content-padding: 40px 0;
+  --internal-card-radius: 12px;
+  --internal-card-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
+  --internal-card-shadow-hover: 0 4px 16px rgba(0, 0, 0, 0.1);
+  --internal-transition: all 0.3s ease;
+  --internal-bg-color: #f5f7fa;
+  --internal-card-bg: #ffffff;
+}
+
+// ==================== 页面头部样式 ====================
+.section-header,
+.community-header {
+  background: linear-gradient(120deg, var(--primary-color), var(--secondary-color));
+  padding: var(--internal-header-padding);
+  color: white;
+  position: relative;
+  overflow: hidden;
+
+  // 装饰背景
+  &::before {
+    content: '';
+    position: absolute;
+    top: -50%;
+    right: -10%;
+    width: 400px;
+    height: 400px;
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 50%;
+    pointer-events: none;
+  }
+
+  &::after {
+    content: '';
+    position: absolute;
+    bottom: -30%;
+    left: -5%;
+    width: 300px;
+    height: 300px;
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 50%;
+    pointer-events: none;
+  }
+
+  .container {
+    position: relative;
+    z-index: 1;
+  }
+
+  h1 {
+    font-size: 2.2rem;
+    margin-bottom: 1rem;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+  }
+
+  p {
+    font-size: 1.1rem;
+    max-width: 800px;
+    margin: 0;
+    opacity: 0.9;
+    line-height: 1.6;
+  }
+
+  .header-actions {
+    margin-top: 20px;
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+}
+
+// ==================== 内容区域样式 ====================
+.content-section,
+.articles-content,
+.dashboard-content,
+.profile-content {
+  padding: var(--internal-content-padding);
+  background-color: var(--internal-bg-color);
+  min-height: calc(100vh - 300px);
+}
+
+// ==================== 容器样式 ====================
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+// ==================== 卡片样式 ====================
+.internal-card,
+.el-card {
+  border-radius: var(--internal-card-radius);
+  border: none;
+  box-shadow: var(--internal-card-shadow);
+  transition: var(--internal-transition);
+
+  &:hover {
+    box-shadow: var(--internal-card-shadow-hover);
+  }
+
+  .el-card__header {
+    padding: 16px 20px;
+    border-bottom: 1px solid #f0f0f0;
+    font-weight: 600;
+    color: #303133;
+  }
+
+  .el-card__body {
+    padding: 20px;
+  }
+}
+
+// ==================== 工具栏样式 ====================
+.toolbar,
+.articles-filters,
+.filter-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+  gap: 16px;
+
+  .toolbar-left,
+  .filter-left {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .toolbar-right,
+  .filter-right {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+
+  .search-input {
+    width: 280px;
+
+    .el-input__wrapper {
+      border-radius: 8px;
+    }
+  }
+
+  .el-select {
+    width: 160px;
+  }
+}
+
+// ==================== 按钮样式增强 ====================
+.el-button {
+  border-radius: 8px;
+  font-weight: 500;
+  transition: var(--internal-transition);
+
+  &--primary {
+    background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+    border: none;
+
+    &:hover {
+      background: linear-gradient(135deg, var(--secondary-color), var(--primary-color));
+      transform: translateY(-1px);
+    }
+
+    &:active {
+      transform: translateY(0);
+    }
+  }
+}
+
+// ==================== 表单样式增强 ====================
+.el-form {
+  .el-form-item__label {
+    font-weight: 500;
+    color: #606266;
+  }
+
+  .el-input__wrapper,
+  .el-textarea__inner {
+    border-radius: 8px;
+    transition: var(--internal-transition);
+
+    &:focus-within {
+      box-shadow: 0 0 0 2px rgba(26, 86, 219, 0.1);
+    }
+  }
+}
+
+// ==================== 分页样式 ====================
+.pagination-container {
+  display: flex;
+  justify-content: center;
+  margin-top: 32px;
+  padding: 16px 0;
+
+  .el-pagination {
+    .el-pager li {
+      border-radius: 6px;
+      margin: 0 2px;
+
+      &.is-active {
+        background: linear-gradient(135deg, var(--primary-color), var(--secondary-color));
+      }
+    }
+
+    .btn-prev,
+    .btn-next {
+      border-radius: 6px;
+    }
+  }
+}
+
+// ==================== 加载状态样式 ====================
+.loading-container {
+  padding: 40px;
+  background: var(--internal-card-bg);
+  border-radius: var(--internal-card-radius);
+  box-shadow: var(--internal-card-shadow);
+
+  .el-skeleton {
+    &__item {
+      border-radius: 6px;
+    }
+  }
+}
+
+// ==================== 空状态样式 ====================
+.empty-state {
+  text-align: center;
+  padding: 60px 20px;
+  background: var(--internal-card-bg);
+  border-radius: var(--internal-card-radius);
+  box-shadow: var(--internal-card-shadow);
+
+  .empty-icon {
+    color: #c0c4cc;
+    margin-bottom: 20px;
+  }
+
+  h3 {
+    font-size: 1.4rem;
+    margin-bottom: 10px;
+    color: #303133;
+    font-weight: 600;
+  }
+
+  p {
+    color: #909399;
+    margin-bottom: 25px;
+    max-width: 400px;
+    margin-left: auto;
+    margin-right: auto;
+    line-height: 1.6;
+  }
+}
+
+// ==================== 章节标题样式 ====================
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 16px;
+  color: var(--text-color);
+
+  .el-icon {
+    color: var(--primary-color);
+  }
+}
+
+// ==================== 标签样式增强 ====================
+.el-tag {
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+// ==================== 头像样式 ====================
+.el-avatar {
+  border: 2px solid #f0f0f0;
+  transition: var(--internal-transition);
+
+  &:hover {
+    border-color: var(--primary-color);
+  }
+}
+
+// ==================== 对话框样式增强 ====================
+.el-dialog {
+  border-radius: var(--internal-card-radius);
+  overflow: hidden;
+
+  .el-dialog__header {
+    padding: 20px 24px;
+    border-bottom: 1px solid #f0f0f0;
+    margin-right: 0;
+  }
+
+  .el-dialog__body {
+    padding: 24px;
+  }
+
+  .el-dialog__footer {
+    padding: 16px 24px;
+    border-top: 1px solid #f0f0f0;
+  }
+}
+
+// ==================== 消息提示样式 ====================
+.el-message {
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+
+// ==================== 网格布局 ====================
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+}
+
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 20px;
+}
+
+.grid-auto {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 20px;
+}
+
+// ==================== 响应式设计 ====================
+@media (max-width: 992px) {
+
+  .section-header,
+  .community-header {
+    padding: 40px 0 35px;
+
+    h1 {
+      font-size: 2rem;
+    }
+
+    p {
+      font-size: 1rem;
+    }
+  }
+
+  .content-section,
+  .articles-content,
+  .dashboard-content,
+  .profile-content {
+    padding: 30px 0;
+  }
+
+  .grid-3 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .grid-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+
+  .section-header,
+  .community-header {
+    padding: 35px 0 30px;
+
+    h1 {
+      font-size: 1.8rem;
+    }
+
+    p {
+      font-size: 0.95rem;
+    }
+
+    .header-actions {
+      flex-direction: column;
+
+      .el-button {
+        width: 100%;
+      }
+    }
+  }
+
+  .content-section,
+  .articles-content,
+  .dashboard-content,
+  .profile-content {
+    padding: 20px 0;
+  }
+
+  .container {
+    padding: 0 16px;
+  }
+
+  .toolbar,
+  .articles-filters,
+  .filter-bar {
+    flex-direction: column;
+    align-items: stretch;
+
+    .toolbar-left,
+    .filter-left {
+      flex-direction: column;
+      width: 100%;
+    }
+
+    .toolbar-right,
+    .filter-right {
+      width: 100%;
+
+      .el-button {
+        width: 100%;
+      }
+    }
+
+    .search-input,
+    .el-select {
+      width: 100% !important;
+    }
+  }
+
+  .grid-2,
+  .grid-3,
+  .grid-4 {
+    grid-template-columns: 1fr;
+  }
+
+  .grid-auto {
+    grid-template-columns: 1fr;
+  }
+
+  .empty-state {
+    padding: 40px 16px;
+
+    h3 {
+      font-size: 1.2rem;
+    }
+  }
+}
+
+@media (max-width: 480px) {
+
+  .section-header,
+  .community-header {
+    padding: 30px 0 25px;
+
+    h1 {
+      font-size: 1.5rem;
+    }
+  }
+
+  .container {
+    padding: 0 12px;
+  }
+
+  .el-card__body {
+    padding: 16px;
+  }
+}
+
+// ==================== 骨架屏样式 ====================
+.skeleton-card {
+  background: var(--internal-card-bg);
+  border-radius: var(--internal-card-radius);
+  padding: 20px;
+  box-shadow: var(--internal-card-shadow);
+  margin-bottom: 16px;
+}
+
+// ==================== 动画效果 ====================
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.3s ease;
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
+.slide-up-enter-active,
+.slide-up-leave-active {
+  transition: all 0.3s ease;
+}
+
+.slide-up-enter-from,
+.slide-up-leave-to {
+  opacity: 0;
+  transform: translateY(20px);
+}
+
+// ==================== 触摸交互优化 ====================
+@media (hover: none) and (pointer: coarse) {
+
+  // 移动端触摸优化
+  .el-button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .el-input__wrapper {
+    min-height: 44px;
+  }
+
+  .el-select .el-input__wrapper {
+    min-height: 44px;
+  }
+
+  // 增大点击区域
+  .link-item,
+  .quick-link-card,
+  .stat-item {
+    min-height: 48px;
+  }
+
+  // 禁用悬停效果
+  .el-button:hover,
+  .el // 禁用悬停效果
+
+  .el-button:hover,
+  .el-card:hover,
+  .el-avatar:hover {
+    transform: none !important;
+    box-shadow: none !important;
+    border-color: transparent !important;
+  }
+}
