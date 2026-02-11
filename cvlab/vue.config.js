@@ -4,7 +4,6 @@ module.exports = defineConfig({
   devServer: {
     port: 8080,
     client: {
-      // 修改 Webpack Dev Server 的 WebSocket 路径，避免与后端 /ws 冲突
       webSocketURL: {
         pathname: '/__webpack_hmr'
       },

@@ -23,7 +23,7 @@ ALLOWED_HOSTS = ["*"]
 INSTALLED_APPS = [
     'admin_interface',
     'colorfield',
-    'daphne',  # Channels ASGI 服务器，必须放在最前面
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -58,16 +58,6 @@ CHANNEL_LAYERS = {
     }
 }
 
-# 如果配置了 Redis，可以使用以下配置：
-# CHANNEL_LAYERS = {
-#     'default': {
-#         'BACKEND': 'channels_redis.core.RedisChannelLayer',
-#         'CONFIG': {
-#             'hosts': [('127.0.0.1', 6379)],
-#         },
-#     },
-# }
-
 # 中间件列表
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
@@ -79,7 +69,6 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "django.middleware.http.ConditionalGetMiddleware",
-    # "AcademicHub.middleware.AntiCrawlerMiddleware",  # 暂时注释掉反爬虫中间件
 ]
 
 INTERNAL_IPS = ['127.0.0.1']
@@ -232,23 +221,6 @@ SILENCED_SYSTEM_CHECKS = ["security.W019"]
 # 处理 JavaScript 文件时使用正确的 MIME 类型
 mimetypes.add_type("application/javascript", ".js")
 
-# 反爬虫配置
-CRAWLER_DETECTION = {
-    'ENABLED': True,
-    'RATE_LIMIT': {
-        'ENABLED': True,
-        'RATE': '100/hour',  # 每小时最多100次请求
-    },
-    'USER_AGENT_BLACKLIST': [
-        'bot',
-        'spider',
-        'crawler',
-        'scraper',
-    ],
-    'IP_BLACKLIST': [],  # 可以添加需要封禁的IP
-    'REQUEST_TIMEOUT': 30,  # 请求超时时间（秒）
-}
-
 # 缓存配置
 CACHES = {
     'default': {
@@ -260,25 +232,6 @@ CACHES = {
 # 使用缓存作为会话后端
 SESSION_ENGINE = "django.contrib.sessions.backends.cache"
 SESSION_CACHE_ALIAS = "default"
-
-# 使用Redis作为缓存后端
-CACHE_TTL = 60 * 15  # 15分钟
-CACHE_MIDDLEWARE_ANONYMOUS_ONLY = True  # 只缓存匿名用户的页面
-
-# 验证码配置
-CAPTCHA_LENGTH = 4  # 验证码长度
-CAPTCHA_TIMEOUT = 1  # 验证码过期时间（分钟）
-CAPTCHA_IMAGE_SIZE = (160, 50)  # 验证码图片大小
-CAPTCHA_FONT_SIZE = 28  # 验证码字体大小
-CAPTCHA_BACKGROUND_COLOR = '#ffffff'  # 验证码背景颜色
-CAPTCHA_FOREGROUND_COLOR = '#001a33'  # 验证码前景颜色
-CAPTCHA_NOISE_FUNCTIONS = ('captcha.helpers.noise_dots',)  # 验证码噪点函数
-CAPTCHA_CHALLENGE_FUNCT = 'captcha.helpers.math_challenge'  # 使用数学运算作为验证码
-CAPTCHA_FONT_PATH = None  # 使用默认字体
-CAPTCHA_LETTER_ROTATION = (-35, 35)  # 字母旋转角度范围
-CAPTCHA_NOISE_DOTS = 3  # 噪点数量
-CAPTCHA_NOISE_LINES = 1  # 噪线数量
-CAPTCHA_FLITE_PATH = None  # 不使用语音验证码
 
 # CORS 配置
 CORS_ALLOW_ALL_ORIGINS = True
