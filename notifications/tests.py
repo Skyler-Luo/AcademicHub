@@ -86,9 +86,6 @@ class NotificationTests(APITestCase):
 class CommentNotificationPropertyTests(HypothesisTestCase):
     """评论通知属性测试套件
     
-    **Feature: internal-community, Property 9: 评论通知触发**
-    **Feature: internal-community, Property 10: 回复通知触发**
-    **Validates: Requirements 3.3, 3.4**
     """
 
     def setUp(self):
@@ -140,8 +137,6 @@ class CommentNotificationPropertyTests(HypothesisTestCase):
     def test_comment_notification_trigger(self, content):
         """Property 9: 评论通知触发
         
-        **Feature: internal-community, Property 9: 评论通知触发**
-        **Validates: Requirements 3.3**
         
         *For any* 新评论创建，文章作者应收到一条类型为 'comment' 的通知
         """
@@ -175,8 +170,6 @@ class CommentNotificationPropertyTests(HypothesisTestCase):
     def test_reply_notification_trigger(self, parent_content, reply_content):
         """Property 10: 回复通知触发
         
-        **Feature: internal-community, Property 10: 回复通知触发**
-        **Validates: Requirements 3.4**
         
         *For any* 评论回复，被回复评论的作者应收到一条通知
         """
@@ -304,8 +297,6 @@ class CommentNotificationPropertyTests(HypothesisTestCase):
 class NotificationReadStatusPropertyTests(HypothesisTestCase):
     """通知已读状态属性测试套件
 
-    **Feature: internal-community, Property 14: 通知已读状态**
-    **Validates: Requirements 5.4**
     """
 
     def setUp(self):
@@ -337,8 +328,6 @@ class NotificationReadStatusPropertyTests(HypothesisTestCase):
     def test_mark_single_notification_as_read(self, notification_count, notification_type):
         """Property 14: 通知已读状态 - 单个标记
 
-        **Feature: internal-community, Property 14: 通知已读状态**
-        **Validates: Requirements 5.4**
 
         *For any* 通知标记已读操作，该通知的 is_read 字段应变为 True
         """
@@ -383,8 +372,6 @@ class NotificationReadStatusPropertyTests(HypothesisTestCase):
     def test_mark_all_notifications_as_read(self, notification_count):
         """Property 14: 通知已读状态 - 批量标记
 
-        **Feature: internal-community, Property 14: 通知已读状态**
-        **Validates: Requirements 5.4**
 
         *For any* 批量标记已读操作，应更新所有未读通知
         """
@@ -428,8 +415,6 @@ class NotificationReadStatusPropertyTests(HypothesisTestCase):
     def test_unread_count_accuracy(self, notification_count):
         """Property 14: 通知已读状态 - 未读数量准确性
 
-        **Feature: internal-community, Property 14: 通知已读状态**
-        **Validates: Requirements 5.4**
 
         *For any* 未读数量查询，返回的数量应等于数据库中未读通知的实际数量
         """

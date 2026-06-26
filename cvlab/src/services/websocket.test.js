@@ -1,10 +1,7 @@
 /**
  * WebSocket 服务属性测试
  * 
- * **Feature: internal-community, Property 24: WebSocket 重连机制**
- * **Validates: Requirements 12.5**
  * 
- * Property 24: WebSocket 重连机制
  * *For any* WebSocket 连接断开事件，客户端应在指定时间内自动尝试重新连接
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -107,8 +104,6 @@ describe('WebSocket Service', () => {
 
   describe('Property 24: WebSocket 重连机制', () => {
     /**
-     * **Feature: internal-community, Property 24: WebSocket 重连机制**
-     * **Validates: Requirements 12.5**
      * 
      * 属性：对于任意次数的连接断开（在最大重连次数内），
      * 系统应该自动尝试重新连接，且重连延迟应该遵循指数退避策略

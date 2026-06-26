@@ -306,8 +306,6 @@ class EventPropertyTests(HypothesisTestCase):
     def test_event_date_range_filter(self, days_offset, range_days):
         """Property 18: 日历事件日期范围
         
-        **Feature: internal-community, Property 18: 日历事件日期范围**
-        **Validates: Requirements 7.1, 7.4**
         
         *For any* 日历事件查询，返回的事件应在请求的日期范围内
         """
@@ -402,8 +400,6 @@ class EventPropertyTests(HypothesisTestCase):
     def test_event_creation_permission(self, user_role, title, event_type):
         """Property 19: 事件创建权限
         
-        **Feature: internal-community, Property 19: 事件创建权限**
-        **Validates: Requirements 7.3**
         
         *For any* 事件创建请求，只有管理员角色的用户才能成功创建
         """
@@ -464,8 +460,6 @@ class EventPropertyTests(HypothesisTestCase):
     def test_event_update_permission(self, user_role, new_title):
         """Property 19 扩展: 事件更新权限
         
-        **Feature: internal-community, Property 19: 事件创建权限**
-        **Validates: Requirements 7.3**
         
         *For any* 事件更新请求，只有管理员或创建者才能成功更新
         """
@@ -520,8 +514,6 @@ class EventPropertyTests(HypothesisTestCase):
     def test_event_delete_permission(self, user_role):
         """Property 19 扩展: 事件删除权限
         
-        **Feature: internal-community, Property 19: 事件创建权限**
-        **Validates: Requirements 7.3**
         
         *For any* 事件删除请求，只有管理员或创建者才能成功删除
         """

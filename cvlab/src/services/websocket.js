@@ -2,7 +2,6 @@
  * WebSocket 服务
  * 提供实时通知的 WebSocket 连接管理
  * 
- * Requirements: 12.1, 12.5
  */
 import { getToken } from './api'
 

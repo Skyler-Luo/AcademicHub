@@ -1,7 +1,6 @@
 """
 WebSocket Consumer 用于实时通知推送
 
-Requirements: 12.2 - 有新通知产生时通过 WebSocket 实时推送到用户客户端
 """
 import json
 from urllib.parse import parse_qs

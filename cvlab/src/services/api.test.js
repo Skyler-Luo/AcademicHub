@@ -1,10 +1,6 @@
 /**
  * API 服务层属性测试
  * 
- * **Feature: internal-community, Property 25: API Token 注入**
- * **Feature: internal-community, Property 26: API 错误标准化**
- * **Feature: internal-community, Property 27: 分页数据结构**
- * **Validates: Requirements 13.2, 13.3, 13.4**
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fc from 'fast-check'
@@ -70,9 +66,7 @@ describe('API 服务层属性测试', () => {
 
   describe('Property 25: API Token 注入', () => {
     /**
-     * **Feature: internal-community, Property 25: API Token 注入**
      * *For any* 需要认证的 API 请求，请求头应包含格式为 'Bearer {token}' 的 Authorization 字段
-     * **Validates: Requirements 13.2**
      */
     it('应为任意有效 token 添加正确格式的 Authorization 头', () => {
       fc.assert(
@@ -112,9 +106,7 @@ describe('API 服务层属性测试', () => {
 
   describe('Property 26: API 错误标准化', () => {
     /**
-     * **Feature: internal-community, Property 26: API 错误标准化**
      * *For any* API 错误响应，应返回包含 error 或 detail 字段的 JSON 对象
-     * **Validates: Requirements 13.3**
      */
     it('应正确处理任意 HTTP 错误状态码', async () => {
       const errorStatusCodes = [400, 401, 403, 404, 500, 502, 503]
@@ -150,9 +142,7 @@ describe('API 服务层属性测试', () => {
 
   describe('Property 27: 分页数据结构', () => {
     /**
-     * **Feature: internal-community, Property 27: 分页数据结构**
      * *For any* 分页 API 响应，应包含 count、next、previous 和 results 字段
-     * **Validates: Requirements 13.4**
      */
     it('parsePaginatedResponse 应正确解析任意分页响应', async () => {
       const { parsePaginatedResponse } = await import('./api.js')

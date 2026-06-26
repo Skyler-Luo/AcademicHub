@@ -241,8 +241,6 @@ class ArticleViewCountPropertyTests(HypothesisTestCase):
     def test_view_count_monotonic_increase(self, num_views):
         """Property 6: 浏览量单调递增
         
-        **Feature: internal-community, Property 6: 浏览量单调递增**
-        **Validates: Requirements 2.5**
         
         *For any* 文章详情页访问，文章的 view_count 应增加 1，且永不减少
         """
@@ -285,8 +283,6 @@ class ArticleViewCountPropertyTests(HypothesisTestCase):
     def test_view_count_independence(self, num_articles, view_counts):
         """Property 6 扩展: 多文章浏览量独立性
         
-        **Feature: internal-community, Property 6: 浏览量单调递增**
-        **Validates: Requirements 2.5**
         
         *For any* 多篇文章，对一篇文章的浏览不应影响其他文章的浏览量
         """
@@ -361,8 +357,6 @@ class ArticleLikeFavoritePropertyTests(HypothesisTestCase):
     def test_like_idempotency(self, title):
         """Property 4: 点赞幂等性
         
-        **Feature: internal-community, Property 4: 点赞幂等性**
-        **Validates: Requirements 2.1, 2.2**
         
         *For any* 用户对同一文章的点赞操作，点赞后再次点赞应取消点赞，
         点赞数应在 0 和 1 之间切换
@@ -409,8 +403,6 @@ class ArticleLikeFavoritePropertyTests(HypothesisTestCase):
     def test_favorite_consistency(self, title):
         """Property 5: 收藏一致性
         
-        **Feature: internal-community, Property 5: 收藏一致性**
-        **Validates: Requirements 2.3, 2.4**
         
         *For any* 用户收藏操作，收藏后该文章应出现在用户的收藏列表中，
         取消收藏后应从列表中移除
@@ -465,8 +457,6 @@ class ArticleLikeFavoritePropertyTests(HypothesisTestCase):
     def test_multiple_articles_like_independence(self, num_articles, like_pattern):
         """Property 4 扩展: 多文章点赞独立性
         
-        **Feature: internal-community, Property 4: 点赞幂等性**
-        **Validates: Requirements 2.1, 2.2**
         
         *For any* 多篇文章，对一篇文章的点赞操作不应影响其他文章的点赞状态
         """
@@ -506,8 +496,6 @@ class ArticleLikeFavoritePropertyTests(HypothesisTestCase):
     def test_multiple_articles_favorite_independence(self, num_articles, favorite_pattern):
         """Property 5 扩展: 多文章收藏独立性
         
-        **Feature: internal-community, Property 5: 收藏一致性**
-        **Validates: Requirements 2.3, 2.4**
         
         *For any* 多篇文章，对一篇文章的收藏操作不应影响其他文章的收藏状态
         """
@@ -583,8 +571,6 @@ class ArticlePaginationPropertyTests(HypothesisTestCase):
     def test_pagination_consistency(self, num_articles):
         """Property 1: 文章列表分页一致性
         
-        **Feature: internal-community, Property 1: 文章列表分页一致性**
-        **Validates: Requirements 1.1**
         
         *For any* 文章列表请求，返回的文章数量应不超过默认 pageSize (8)，
         且总数 count 应等于数据库中符合筛选条件的文章总数
@@ -673,8 +659,6 @@ class ArticleFormValidationPropertyTests(HypothesisTestCase):
     def test_valid_article_creation(self, title, body):
         """Property 2: 文章表单验证完整性 - 有效数据
         
-        **Feature: internal-community, Property 2: 文章表单验证完整性**
-        **Validates: Requirements 1.3**
         
         *For any* 有效的 title 和 body，系统应成功创建文章
         """
@@ -714,8 +698,6 @@ class ArticleFormValidationPropertyTests(HypothesisTestCase):
     def test_empty_title_rejection(self, empty_title, body):
         """Property 2: 文章表单验证完整性 - 空标题拒绝
         
-        **Feature: internal-community, Property 2: 文章表单验证完整性**
-        **Validates: Requirements 1.3**
         
         *For any* 空的或仅包含空白字符的 title，系统应拒绝创建并返回验证错误
         """
@@ -745,8 +727,6 @@ class ArticleFormValidationPropertyTests(HypothesisTestCase):
     def test_empty_body_rejection(self, title, empty_body):
         """Property 2: 文章表单验证完整性 - 空正文拒绝
         
-        **Feature: internal-community, Property 2: 文章表单验证完整性**
-        **Validates: Requirements 1.3**
         
         *For any* 空的或仅包含空白字符的 body，系统应拒绝创建并返回验证错误
         """
@@ -823,8 +803,6 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
     def test_author_can_edit(self, title, new_title):
         """Property 3: 文章权限控制 - 作者可编辑
         
-        **Feature: internal-community, Property 3: 文章权限控制**
-        **Validates: Requirements 1.6, 1.7**
         
         *For any* 文章，作者应能成功编辑自己的文章
         """
@@ -863,8 +841,6 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
     def test_non_author_cannot_edit(self, title, new_title):
         """Property 3: 文章权限控制 - 非作者不可编辑
         
-        **Feature: internal-community, Property 3: 文章权限控制**
-        **Validates: Requirements 1.6, 1.7**
         
         *For any* 文章编辑请求，非作者非管理员用户应收到 403 错误
         """
@@ -903,8 +879,6 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
     def test_admin_can_edit(self, title, new_title):
         """Property 3: 文章权限控制 - 管理员可编辑
         
-        **Feature: internal-community, Property 3: 文章权限控制**
-        **Validates: Requirements 1.6, 1.7**
         
         *For any* 文章，管理员应能编辑任何文章
         """
@@ -940,8 +914,6 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
     def test_author_can_delete(self, title):
         """Property 3: 文章权限控制 - 作者可删除
         
-        **Feature: internal-community, Property 3: 文章权限控制**
-        **Validates: Requirements 1.6, 1.7**
         
         *For any* 文章，作者应能删除自己的文章
         """
@@ -974,8 +946,6 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
     def test_non_author_cannot_delete(self, title):
         """Property 3: 文章权限控制 - 非作者不可删除
         
-        **Feature: internal-community, Property 3: 文章权限控制**
-        **Validates: Requirements 1.6, 1.7**
         
         *For any* 文章删除请求，非作者非管理员用户应收到 403 错误
         """
@@ -1051,8 +1021,6 @@ class UserArticleFilterPropertyTests(HypothesisTestCase):
     def test_my_articles_returns_only_current_user_articles(self, num_published, num_draft, num_other_user):
         """Property 13: 用户文章筛选
         
-        **Feature: internal-community, Property 13: 用户文章筛选**
-        **Validates: Requirements 5.2, 5.3**
         
         *For any* 用户文章列表请求，返回的所有文章的 author 应等于当前用户
         """
@@ -1118,8 +1086,6 @@ class UserArticleFilterPropertyTests(HypothesisTestCase):
     def test_my_articles_status_filter(self, num_published, num_draft):
         """Property 13: 用户文章筛选 - 状态筛选
         
-        **Feature: internal-community, Property 13: 用户文章筛选**
-        **Validates: Requirements 5.2, 5.3**
         
         *For any* 用户文章列表请求带有 status 参数，返回的所有文章的 status 应等于请求的值
         """

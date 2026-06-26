@@ -161,8 +161,6 @@ class DocumentPropertyTests(HypothesisTestCase):
     @settings(max_examples=100, deadline=None)
     def test_property_16_invalid_file_type_rejected(self, file_content, mime_type):
         """
-        **Feature: internal-community, Property 16: 资源类型验证**
-        **Validates: Requirements 6.2**
         
         *For any* 文件上传请求，如果文件类型不在允许列表中，系统应拒绝上传并返回验证错误
         """
@@ -201,8 +199,6 @@ class DocumentPropertyTests(HypothesisTestCase):
     @settings(max_examples=100, deadline=None)
     def test_property_16_valid_file_type_accepted(self, file_content, mime_type):
         """
-        **Feature: internal-community, Property 16: 资源类型验证 (正向)**
-        **Validates: Requirements 6.2**
         
         *For any* 允许类型的文件，系统应接受上传
         """
@@ -256,8 +252,6 @@ class DocumentPropertyTests(HypothesisTestCase):
     @settings(max_examples=100, deadline=None)
     def test_property_17_resource_permission_control(self, user_type):
         """
-        **Feature: internal-community, Property 17: 资源权限控制**
-        **Validates: Requirements 6.5**
         
         *For any* 资源删除请求，只有上传者或管理员才能成功删除
         """

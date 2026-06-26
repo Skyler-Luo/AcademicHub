@@ -16,12 +16,9 @@ def create_comment_notification(sender, instance, created, **kwargs):
     """当评论创建时，给文章作者、被回复者、提及的用户以及全体成员发送通知
     
     通知规则：
-    1. 评论文章时，通知文章作者（Requirements 3.3）- 使用 comment 类型
-    2. 回复评论时，通知被回复者（Requirements 3.4）- 使用 reply 类型
     3. @提及用户时，通知被提及的用户
     4. @all时，通知所有用户
     
-    Requirements: 12.2 - 有新通知产生时通过 WebSocket 实时推送到用户客户端
     """
     # 忽略未使用的参数
     _ = sender
@@ -30,7 +27,6 @@ def create_comment_notification(sender, instance, created, **kwargs):
         notifications_data = []
         notified_users = set()  # 记录已通知的用户，避免重复通知
         
-        # 1. 回复评论时，通知被回复者（Requirements 3.4）- 使用 reply 类型
         if instance.parent and instance.parent.author != instance.author:
             parent_author = instance.parent.author
             if parent_author.id not in notified_users:
@@ -43,7 +39,6 @@ def create_comment_notification(sender, instance, created, **kwargs):
                 })
                 notified_users.add(parent_author.id)
         
-        # 2. 评论文章时，通知文章作者（Requirements 3.3）- 使用 comment 类型
         # 如果是回复评论，也通知文章作者（除非文章作者就是被回复者或评论者）
         article_author = instance.article.author
         if article_author != instance.author and article_author.id not in notified_users:
@@ -111,7 +106,6 @@ def push_notification_on_create(sender, instance, created, **kwargs):
     注意：通过 bulk_create_and_push_notifications 创建的通知已经在那里推送了，
     所以这里需要避免重复推送。我们通过检查 kwargs 中的标记来实现。
     
-    Requirements: 12.2 - 有新通知产生时通过 WebSocket 实时推送到用户客户端
     """
     # 忽略未使用的参数
     _ = sender

@@ -142,8 +142,6 @@ class UserAuthenticationTests(APITestCase):
 class ChangePasswordPropertyTests(HypothesisTestCase):
     """
     密码修改属性测试
-    **Feature: internal-community, Property 15: 密码修改验证**
-    **Validates: Requirements 5.8**
     """
 
     def setUp(self):
@@ -166,9 +164,7 @@ class ChangePasswordPropertyTests(HypothesisTestCase):
     @settings(max_examples=100, deadline=None)
     def test_change_password_with_wrong_old_password_fails(self, wrong_password):
         """
-        Property 15: 密码修改验证
         *For any* 密码修改请求，如果原密码不正确，系统应拒绝修改并返回错误
-        **Validates: Requirements 5.8**
         """
         # 使用错误的原密码尝试修改
         data = {
@@ -194,9 +190,7 @@ class ChangePasswordPropertyTests(HypothesisTestCase):
     @settings(max_examples=100, deadline=None)
     def test_change_password_with_correct_old_password_succeeds(self, new_password):
         """
-        Property 15 补充: 正确原密码时密码修改成功
         *For any* 有效的新密码（不含控制字符），当原密码正确时，密码应成功修改
-        **Validates: Requirements 5.8**
         """
         # 使用正确的原密码修改
         data = {

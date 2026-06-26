@@ -14,7 +14,6 @@ def send_notification_to_websocket(notification):
     Args:
         notification: Notification 模型实例
     
-    Requirements: 12.2 - 有新通知产生时通过 WebSocket 实时推送到用户客户端
     """
     channel_layer = get_channel_layer()
     if not channel_layer:
