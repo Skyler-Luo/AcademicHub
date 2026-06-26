@@ -16,6 +16,8 @@ def create_comment_notification(sender, instance, created, **kwargs):
     """当评论创建时，给文章作者、被回复者、提及的用户以及全体成员发送通知
     
     通知规则：
+    1. 被回复时，通知被回复的用户
+    2. 被评论时，通知文章作者
     3. @提及用户时，通知被提及的用户
     4. @all时，通知所有用户
     
