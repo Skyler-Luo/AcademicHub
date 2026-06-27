@@ -184,11 +184,8 @@ class DashboardTests(APITestCase):
                 )
 
 
-class GlobalSearchPropertyTests(HypothesisTestCase):
-    """全局搜索属性测试套件
-    
-    使用 Hypothesis 进行属性基测试，验证搜索功能的正确性
-    """
+class GlobalSearchTests(HypothesisTestCase):
+    """全局搜索属性测试套件"""
     
     @classmethod
     def setUpClass(cls):
@@ -220,10 +217,9 @@ class GlobalSearchPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=50, deadline=None)
     def test_search_coverage(self, keyword):
-        """Property 22: 全局搜索覆盖
-        
-        
-        *For any* 搜索请求，结果应包含标题或内容匹配关键词的文章、资源和项目
+        """全局搜索覆盖
+
+        搜索请求，结果应包含标题或内容匹配关键词的文章、资源和项目
         """
         keyword = keyword.strip()
         
@@ -299,7 +295,7 @@ class GlobalSearchPropertyTests(HypothesisTestCase):
         project_with_keyword.delete()
 
 
-class DashboardStatisticsPropertyTests(HypothesisTestCase):
+class DashboardStatisticsTests(HypothesisTestCase):
     """仪表盘统计属性测试套件
     
     使用 Hypothesis 进行属性基测试，验证统计数据的准确性
@@ -330,10 +326,9 @@ class DashboardStatisticsPropertyTests(HypothesisTestCase):
     @given(num_articles=st.integers(min_value=0, max_value=10))
     @settings(max_examples=50, deadline=None)
     def test_statistics_accuracy(self, num_articles):
-        """Property 23: 统计数据准确性
+        """统计数据准确性
         
-        
-        *For any* 仪表盘统计请求，返回的文章总数应等于数据库中已发布文章的实际数量
+        仪表盘统计请求，返回的文章总数应等于数据库中已发布文章的实际数量
         """
         # 清理现有数据
         Article.objects.filter(author=self.user).delete()
@@ -388,10 +383,9 @@ class DashboardStatisticsPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=30, deadline=None)
     def test_comment_count_accuracy(self, num_articles, num_comments):
-        """Property 23 扩展: 评论总数准确性
+        """评论总数准确性
         
-        
-        *For any* 仪表盘统计请求，返回的评论总数应等于数据库中评论的实际数量
+        仪表盘统计请求，返回的评论总数应等于数据库中评论的实际数量
         """
         # 清理现有数据
         Article.objects.filter(author=self.user).delete()

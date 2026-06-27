@@ -304,10 +304,9 @@ class EventPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=100, deadline=None)
     def test_event_date_range_filter(self, days_offset, range_days):
-        """Property 18: 日历事件日期范围
+        """日历事件日期范围
         
-        
-        *For any* 日历事件查询，返回的事件应在请求的日期范围内
+        日历事件查询，返回的事件应在请求的日期范围内
         """
         from rest_framework.test import APIClient
         
@@ -398,10 +397,9 @@ class EventPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=100, deadline=None)
     def test_event_creation_permission(self, user_role, title, event_type):
-        """Property 19: 事件创建权限
+        """事件创建权限
         
-        
-        *For any* 事件创建请求，只有管理员角色的用户才能成功创建
+        事件创建请求，只有管理员角色的用户才能成功创建
         """
         from rest_framework.test import APIClient
         
@@ -458,10 +456,9 @@ class EventPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=100, deadline=None)
     def test_event_update_permission(self, user_role, new_title):
-        """Property 19 扩展: 事件更新权限
+        """事件更新权限
         
-        
-        *For any* 事件更新请求，只有管理员或创建者才能成功更新
+        事件更新请求，只有管理员或创建者才能成功更新
         """
         from rest_framework.test import APIClient
         
@@ -512,10 +509,9 @@ class EventPropertyTests(HypothesisTestCase):
     @given(user_role=st.sampled_from(['user', 'admin']))
     @settings(max_examples=50, deadline=None)
     def test_event_delete_permission(self, user_role):
-        """Property 19 扩展: 事件删除权限
+        """事件删除权限
         
-        
-        *For any* 事件删除请求，只有管理员或创建者才能成功删除
+        事件删除请求，只有管理员或创建者才能成功删除
         """
         from rest_framework.test import APIClient
         

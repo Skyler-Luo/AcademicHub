@@ -148,10 +148,9 @@ class CommentLikePropertyTests(HypothesisTestCase):
     @given(content=st.text(min_size=1, max_size=100).filter(lambda x: x.strip()))
     @settings(max_examples=100, deadline=None)
     def test_comment_like_idempotency(self, content):
-        """Property 12: 评论点赞幂等性
+        """评论点赞幂等性
 
-
-        *For any* 用户对同一评论的点赞操作，点赞后再次点赞应取消点赞
+        用户对同一评论的点赞操作，点赞后再次点赞应取消点赞
         """
         # 创建测试评论
         comment = Comment.objects.create(
@@ -195,10 +194,9 @@ class CommentLikePropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=50, deadline=None)
     def test_multiple_comments_like_independence(self, num_comments, like_pattern):
-        """Property 12 扩展: 多评论点赞独立性
+        """多评论点赞独立性
 
-
-        *For any* 多条评论，对一条评论的点赞操作不应影响其他评论的点赞状态
+        多条评论，对一条评论的点赞操作不应影响其他评论的点赞状态
         """
         # 创建多条评论
         comments = []
@@ -232,10 +230,9 @@ class CommentLikePropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=30, deadline=None)
     def test_multiple_users_like_same_comment(self, num_users, like_pattern):
-        """Property 12 扩展: 多用户点赞同一评论
+        """多用户点赞同一评论
 
-
-        *For any* 多个用户对同一评论的点赞，各用户的点赞状态应独立
+        多个用户对同一评论的点赞，各用户的点赞状态应独立
         """
         # 创建测试评论
         comment = Comment.objects.create(
@@ -319,10 +316,9 @@ class CommentCreationPropertyTests(HypothesisTestCase):
     @given(content=st.text(min_size=1, max_size=500).filter(lambda x: x.strip()))
     @settings(max_examples=100, deadline=None)
     def test_comment_creation_completeness(self, content):
-        """Property 7: 评论创建完整性
+        """评论创建完整性
 
-
-        *For any* 评论创建请求，成功后评论应出现在对应文章的评论列表中，
+        评论创建请求，成功后评论应出现在对应文章的评论列表中，
         且包含正确的作者和内容
         """
         # 创建评论
@@ -363,10 +359,9 @@ class CommentCreationPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=50, deadline=None)
     def test_multiple_comments_creation(self, num_comments, contents):
-        """Property 7 扩展: 多评论创建完整性
+        """多评论创建完整性
 
-
-        *For any* 多条评论创建，所有评论都应出现在文章评论列表中
+        多条评论创建，所有评论都应出现在文章评论列表中
         """
         # 使用实际数量
         actual_count = min(num_comments, len(contents))
@@ -452,10 +447,9 @@ class CommentReplyPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=100, deadline=None)
     def test_comment_reply_association(self, parent_content, reply_content):
-        """Property 8: 评论回复关联
+        """评论回复关联
 
-
-        *For any* 回复评论，新评论的 parent 字段应正确引用被回复的评论 ID
+        回复评论，新评论的 parent 字段应正确引用被回复的评论 ID
         """
         # 创建父评论
         parent_comment = Comment.objects.create(
@@ -496,10 +490,9 @@ class CommentReplyPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=50, deadline=None)
     def test_multiple_replies_to_same_comment(self, num_replies, reply_contents):
-        """Property 8 扩展: 多回复关联
+        """多回复关联
 
-
-        *For any* 对同一评论的多条回复，所有回复的 parent 都应指向同一父评论
+        对同一评论的多条回复，所有回复的 parent 都应指向同一父评论
         """
         # 创建父评论
         parent_comment = Comment.objects.create(
@@ -546,10 +539,9 @@ class CommentReplyPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=30, deadline=None)
     def test_nested_reply_chain(self, depth, contents):
-        """Property 8 扩展: 嵌套回复链
+        """嵌套回复链
 
-
-        *For any* 嵌套回复链，每个回复的 parent 应正确指向其直接父评论
+        嵌套回复链，每个回复的 parent 应正确指向其直接父评论
         """
         actual_depth = min(depth, len(contents))
         if actual_depth < 2:
@@ -646,10 +638,9 @@ class CommentPermissionPropertyTests(APITestCase, HypothesisTestCase):
     @given(content=st.text(min_size=1, max_size=200).filter(lambda x: x.strip()))
     @settings(max_examples=50, deadline=None)
     def test_author_can_delete_own_comment(self, content):
-        """Property 11: 评论权限控制 - 作者可删除
+        """评论权限控制 - 作者可删除
 
-
-        *For any* 评论删除请求，评论作者应能成功删除自己的评论
+        评论删除请求，评论作者应能成功删除自己的评论
         """
         # 创建评论
         comment = Comment.objects.create(
@@ -674,10 +665,9 @@ class CommentPermissionPropertyTests(APITestCase, HypothesisTestCase):
     @given(content=st.text(min_size=1, max_size=200).filter(lambda x: x.strip()))
     @settings(max_examples=50, deadline=None)
     def test_other_user_cannot_delete_comment(self, content):
-        """Property 11: 评论权限控制 - 非作者不可删除
+        """评论权限控制 - 非作者不可删除
 
-
-        *For any* 评论删除请求，非作者非管理员用户应收到 403 错误
+        评论删除请求，非作者非管理员用户应收到 403 错误
         """
         # 创建评论（作者是 self.author）
         comment = Comment.objects.create(
@@ -707,10 +697,9 @@ class CommentPermissionPropertyTests(APITestCase, HypothesisTestCase):
     @given(content=st.text(min_size=1, max_size=200).filter(lambda x: x.strip()))
     @settings(max_examples=50, deadline=None)
     def test_admin_can_delete_any_comment(self, content):
-        """Property 11: 评论权限控制 - 管理员可删除任意评论
+        """评论权限控制 - 管理员可删除任意评论
 
-
-        *For any* 评论删除请求，管理员应能删除任意用户的评论
+        评论删除请求，管理员应能删除任意用户的评论
         """
         # 创建评论（作者是普通用户）
         comment = Comment.objects.create(
@@ -742,10 +731,9 @@ class CommentPermissionPropertyTests(APITestCase, HypothesisTestCase):
     )
     @settings(max_examples=30, deadline=None)
     def test_permission_consistency_across_comments(self, num_comments, contents):
-        """Property 11 扩展: 权限一致性
+        """权限一致性
 
-
-        *For any* 多条评论，权限控制应对所有评论一致生效
+        多条评论，权限控制应对所有评论一致生效
         """
         actual_count = min(num_comments, len(contents))
         if actual_count == 0:

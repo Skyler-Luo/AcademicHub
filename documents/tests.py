@@ -102,7 +102,6 @@ class DocumentTests(APITestCase):
         self.assertTrue(response['Content-Disposition'].endswith('.pdf"'))
 
 
-# Property-Based Tests
 from hypothesis import given, strategies as st, settings
 from hypothesis.extra.django import TestCase as HypothesisTestCase
 from rest_framework.test import APIClient
@@ -159,10 +158,9 @@ class DocumentPropertyTests(HypothesisTestCase):
         ])
     )
     @settings(max_examples=100, deadline=None)
-    def test_property_16_invalid_file_type_rejected(self, file_content, mime_type):
+    def test_invalid_file_type_rejected(self, file_content, mime_type):
         """
-        
-        *For any* 文件上传请求，如果文件类型不在允许列表中，系统应拒绝上传并返回验证错误
+        文件上传请求，如果文件类型不在允许列表中，系统应拒绝上传并返回验证错误
         """
         client = APIClient()
         refresh = RefreshToken.for_user(self.user)
@@ -197,10 +195,9 @@ class DocumentPropertyTests(HypothesisTestCase):
         ])
     )
     @settings(max_examples=100, deadline=None)
-    def test_property_16_valid_file_type_accepted(self, file_content, mime_type):
+    def test_valid_file_type_accepted(self, file_content, mime_type):
         """
-        
-        *For any* 允许类型的文件，系统应接受上传
+        允许类型的文件，系统应接受上传
         """
         client = APIClient()
         refresh = RefreshToken.for_user(self.user)
@@ -250,10 +247,9 @@ class DocumentPropertyTests(HypothesisTestCase):
         user_type=st.sampled_from(['author', 'other', 'admin'])
     )
     @settings(max_examples=100, deadline=None)
-    def test_property_17_resource_permission_control(self, user_type):
+    def test_resource_permission_control(self, user_type):
         """
-        
-        *For any* 资源删除请求，只有上传者或管理员才能成功删除
+        资源删除请求，只有上传者或管理员才能成功删除
         """
         client = APIClient()
         

@@ -239,10 +239,9 @@ class ArticleViewCountPropertyTests(HypothesisTestCase):
     @given(num_views=st.integers(min_value=1, max_value=20))
     @settings(max_examples=100, deadline=None)
     def test_view_count_monotonic_increase(self, num_views):
-        """Property 6: 浏览量单调递增
+        """浏览量单调递增
         
-        
-        *For any* 文章详情页访问，文章的 view_count 应增加 1，且永不减少
+        文章详情页访问，文章的 view_count 应增加 1，且永不减少
         """
         # 创建测试文章
         article = Article.objects.create(
@@ -281,10 +280,9 @@ class ArticleViewCountPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=50, deadline=None)
     def test_view_count_independence(self, num_articles, view_counts):
-        """Property 6 扩展: 多文章浏览量独立性
+        """多文章浏览量独立性
         
-        
-        *For any* 多篇文章，对一篇文章的浏览不应影响其他文章的浏览量
+        多篇文章，对一篇文章的浏览不应影响其他文章的浏览量
         """
         # 创建多篇文章
         articles = []
@@ -355,10 +353,9 @@ class ArticleLikeFavoritePropertyTests(HypothesisTestCase):
     @given(title=st.text(min_size=1, max_size=50).filter(lambda x: x.strip()))
     @settings(max_examples=100, deadline=None)
     def test_like_idempotency(self, title):
-        """Property 4: 点赞幂等性
+        """点赞幂等性
         
-        
-        *For any* 用户对同一文章的点赞操作，点赞后再次点赞应取消点赞，
+        用户对同一文章的点赞操作，点赞后再次点赞应取消点赞，
         点赞数应在 0 和 1 之间切换
         """
         # 创建测试文章
@@ -401,10 +398,9 @@ class ArticleLikeFavoritePropertyTests(HypothesisTestCase):
     @given(title=st.text(min_size=1, max_size=50).filter(lambda x: x.strip()))
     @settings(max_examples=100, deadline=None)
     def test_favorite_consistency(self, title):
-        """Property 5: 收藏一致性
+        """收藏一致性
         
-        
-        *For any* 用户收藏操作，收藏后该文章应出现在用户的收藏列表中，
+        用户收藏操作，收藏后该文章应出现在用户的收藏列表中，
         取消收藏后应从列表中移除
         """
         # 创建测试文章
@@ -455,10 +451,9 @@ class ArticleLikeFavoritePropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=50, deadline=None)
     def test_multiple_articles_like_independence(self, num_articles, like_pattern):
-        """Property 4 扩展: 多文章点赞独立性
+        """多文章点赞独立性
         
-        
-        *For any* 多篇文章，对一篇文章的点赞操作不应影响其他文章的点赞状态
+        多篇文章，对一篇文章的点赞操作不应影响其他文章的点赞状态
         """
         # 创建多篇文章
         articles = []
@@ -494,10 +489,9 @@ class ArticleLikeFavoritePropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=50, deadline=None)
     def test_multiple_articles_favorite_independence(self, num_articles, favorite_pattern):
-        """Property 5 扩展: 多文章收藏独立性
+        """多文章收藏独立性
         
-        
-        *For any* 多篇文章，对一篇文章的收藏操作不应影响其他文章的收藏状态
+        多篇文章，对一篇文章的收藏操作不应影响其他文章的收藏状态
         """
         # 创建多篇文章
         articles = []
@@ -569,10 +563,9 @@ class ArticlePaginationPropertyTests(HypothesisTestCase):
     @given(num_articles=st.integers(min_value=0, max_value=30))
     @settings(max_examples=100, deadline=None)
     def test_pagination_consistency(self, num_articles):
-        """Property 1: 文章列表分页一致性
+        """文章列表分页一致性
         
-        
-        *For any* 文章列表请求，返回的文章数量应不超过默认 pageSize (8)，
+        文章列表请求，返回的文章数量应不超过默认 pageSize (8)，
         且总数 count 应等于数据库中符合筛选条件的文章总数
         """
         # 清理确保测试隔离
@@ -657,10 +650,9 @@ class ArticleFormValidationPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=100, deadline=None)
     def test_valid_article_creation(self, title, body):
-        """Property 2: 文章表单验证完整性 - 有效数据
+        """文章表单验证完整性 - 有效数据
         
-        
-        *For any* 有效的 title 和 body，系统应成功创建文章
+        有效的 title 和 body，系统应成功创建文章
         """
         # 确保认证设置正确
         from rest_framework.test import APIClient
@@ -696,10 +688,9 @@ class ArticleFormValidationPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=50, deadline=None)
     def test_empty_title_rejection(self, empty_title, body):
-        """Property 2: 文章表单验证完整性 - 空标题拒绝
+        """文章表单验证完整性 - 空标题拒绝
         
-        
-        *For any* 空的或仅包含空白字符的 title，系统应拒绝创建并返回验证错误
+        空的或仅包含空白字符的 title，系统应拒绝创建并返回验证错误
         """
         from rest_framework.test import APIClient
         client = APIClient()
@@ -725,10 +716,9 @@ class ArticleFormValidationPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=50, deadline=None)
     def test_empty_body_rejection(self, title, empty_body):
-        """Property 2: 文章表单验证完整性 - 空正文拒绝
+        """文章表单验证完整性 - 空正文拒绝
         
-        
-        *For any* 空的或仅包含空白字符的 body，系统应拒绝创建并返回验证错误
+        空的或仅包含空白字符的 body，系统应拒绝创建并返回验证错误
         """
         from rest_framework.test import APIClient
         client = APIClient()
@@ -801,10 +791,9 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=50, deadline=None)
     def test_author_can_edit(self, title, new_title):
-        """Property 3: 文章权限控制 - 作者可编辑
+        """文章权限控制 - 作者可编辑
         
-        
-        *For any* 文章，作者应能成功编辑自己的文章
+        作者能成功编辑自己的文章
         """
         # 创建文章
         article = Article.objects.create(
@@ -839,10 +828,9 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=100, deadline=None)
     def test_non_author_cannot_edit(self, title, new_title):
-        """Property 3: 文章权限控制 - 非作者不可编辑
+        """文章权限控制 - 非作者不可编辑
         
-        
-        *For any* 文章编辑请求，非作者非管理员用户应收到 403 错误
+        文章编辑请求，非作者非管理员用户应收到 403 错误
         """
         # 创建文章（作者是 author）
         article = Article.objects.create(
@@ -877,10 +865,9 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=100, deadline=None)
     def test_admin_can_edit(self, title, new_title):
-        """Property 3: 文章权限控制 - 管理员可编辑
+        """文章权限控制 - 管理员可编辑
         
-        
-        *For any* 文章，管理员应能编辑任何文章
+        管理员应能编辑任何文章
         """
         # 创建文章（作者是普通用户）
         article = Article.objects.create(
@@ -912,10 +899,9 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
     @given(title=st.text(min_size=1, max_size=50).filter(lambda x: x.strip()))
     @settings(max_examples=100, deadline=None)
     def test_author_can_delete(self, title):
-        """Property 3: 文章权限控制 - 作者可删除
+        """文章权限控制 - 作者可删除
         
-        
-        *For any* 文章，作者应能删除自己的文章
+        作者应能删除自己的文章
         """
         # 创建文章
         article = Article.objects.create(
@@ -944,10 +930,9 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
     @given(title=st.text(min_size=1, max_size=50).filter(lambda x: x.strip()))
     @settings(max_examples=100, deadline=None)
     def test_non_author_cannot_delete(self, title):
-        """Property 3: 文章权限控制 - 非作者不可删除
+        """文章权限控制 - 非作者不可删除
         
-        
-        *For any* 文章删除请求，非作者非管理员用户应收到 403 错误
+        文章删除请求，非作者非管理员用户应收到 403 错误
         """
         # 创建文章（作者是 author）
         article = Article.objects.create(
@@ -1019,10 +1004,9 @@ class UserArticleFilterPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=100, deadline=None)
     def test_my_articles_returns_only_current_user_articles(self, num_published, num_draft, num_other_user):
-        """Property 13: 用户文章筛选
+        """用户文章筛选
         
-        
-        *For any* 用户文章列表请求，返回的所有文章的 author 应等于当前用户
+        用户文章列表请求，返回的所有文章的 author 应等于当前用户
         """
         # 清理确保测试隔离
         Article.objects.filter(author__in=[self.user, self.other_user]).delete()
@@ -1084,10 +1068,9 @@ class UserArticleFilterPropertyTests(HypothesisTestCase):
     )
     @settings(max_examples=100, deadline=None)
     def test_my_articles_status_filter(self, num_published, num_draft):
-        """Property 13: 用户文章筛选 - 状态筛选
+        """用户文章筛选 - 状态筛选
         
-        
-        *For any* 用户文章列表请求带有 status 参数，返回的所有文章的 status 应等于请求的值
+        用户文章列表请求带有 status 参数，返回的所有文章的 status 应等于请求的值
         """
         # 清理确保测试隔离
         Article.objects.filter(author=self.user).delete()

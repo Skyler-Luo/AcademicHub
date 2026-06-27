@@ -83,10 +83,8 @@ class NotificationTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
 
 
-class CommentNotificationPropertyTests(HypothesisTestCase):
-    """评论通知属性测试套件
-    
-    """
+class CommentNotificationTests(HypothesisTestCase):
+    """评论通知属性测试套件"""
 
     def setUp(self):
         """每个测试前创建基础数据"""
@@ -135,10 +133,9 @@ class CommentNotificationPropertyTests(HypothesisTestCase):
     @given(content=st.text(min_size=1, max_size=200).filter(lambda x: x.strip() and '@' not in x))
     @hypothesis_settings(max_examples=100, deadline=None)
     def test_comment_notification_trigger(self, content):
-        """Property 9: 评论通知触发
+        """评论通知触发
         
-        
-        *For any* 新评论创建，文章作者应收到一条类型为 'comment' 的通知
+        新评论创建，文章作者应收到一条类型为 'comment' 的通知
         """
         # 清除之前的通知
         Notification.objects.all().delete()
@@ -168,10 +165,9 @@ class CommentNotificationPropertyTests(HypothesisTestCase):
     )
     @hypothesis_settings(max_examples=100, deadline=None)
     def test_reply_notification_trigger(self, parent_content, reply_content):
-        """Property 10: 回复通知触发
+        """回复通知触发
         
-        
-        *For any* 评论回复，被回复评论的作者应收到一条通知
+        评论回复，被回复评论的作者应收到一条通知
         """
         # 清除之前的通知
         Notification.objects.all().delete()
@@ -294,10 +290,8 @@ class CommentNotificationPropertyTests(HypothesisTestCase):
         self.assertEqual(author_notifications.count(), 1)
 
 
-class NotificationReadStatusPropertyTests(HypothesisTestCase):
-    """通知已读状态属性测试套件
-
-    """
+class NotificationReadStatusTests(HypothesisTestCase):
+    """通知已读状态属性测试套件"""
 
     def setUp(self):
         """每个测试前创建基础数据"""
@@ -326,10 +320,9 @@ class NotificationReadStatusPropertyTests(HypothesisTestCase):
     )
     @hypothesis_settings(max_examples=100, deadline=None)
     def test_mark_single_notification_as_read(self, notification_count, notification_type):
-        """Property 14: 通知已读状态 - 单个标记
+        """通知已读状态 - 单个标记
 
-
-        *For any* 通知标记已读操作，该通知的 is_read 字段应变为 True
+        通知标记已读操作，该通知的 is_read 字段应变为 True
         """
         # 清除之前的通知
         Notification.objects.all().delete()
@@ -370,10 +363,9 @@ class NotificationReadStatusPropertyTests(HypothesisTestCase):
     )
     @hypothesis_settings(max_examples=100, deadline=None)
     def test_mark_all_notifications_as_read(self, notification_count):
-        """Property 14: 通知已读状态 - 批量标记
+        """通知已读状态 - 批量标记
 
-
-        *For any* 批量标记已读操作，应更新所有未读通知
+        批量标记已读操作，应更新所有未读通知
         """
         # 清除之前的通知
         Notification.objects.all().delete()
@@ -413,10 +405,9 @@ class NotificationReadStatusPropertyTests(HypothesisTestCase):
     )
     @hypothesis_settings(max_examples=100, deadline=None)
     def test_unread_count_accuracy(self, notification_count):
-        """Property 14: 通知已读状态 - 未读数量准确性
+        """通知已读状态 - 未读数量准确性
 
-
-        *For any* 未读数量查询，返回的数量应等于数据库中未读通知的实际数量
+        未读数量查询，返回的数量应等于数据库中未读通知的实际数量
         """
         # 清除之前的通知
         Notification.objects.all().delete()

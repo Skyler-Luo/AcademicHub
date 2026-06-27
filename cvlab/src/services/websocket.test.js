@@ -102,7 +102,7 @@ describe('WebSocket Service', () => {
     vi.clearAllMocks()
   })
 
-  describe('Property 24: WebSocket 重连机制', () => {
+  describe('WebSocket 重连机制', () => {
     /**
      * 
      * 属性：对于任意次数的连接断开（在最大重连次数内），
