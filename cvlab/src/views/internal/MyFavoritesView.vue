@@ -88,7 +88,7 @@
               </div>
             </div>
             <div class="article-actions">
-              <el-button text type="warning" @click="unfavorite(article)">
+              <el-button text type="warning" :loading="removingId === article.id" :disabled="removingId !== null" @click="unfavorite(article)">
                 <el-icon>
                   <StarFilled />
                 </el-icon>
@@ -99,7 +99,7 @@
 
           <!-- 分页 -->
           <div class="pagination-container">
-            <el-pagination background layout="prev, pager, next, total" :total="totalArticles" :page-size="pageSize"
+            <el-pagination :pager-count="5" background layout="prev, pager, next, total" :total="totalArticles" :page-size="pageSize"
               :current-page="currentPage" @current-change="handlePageChange" />
           </div>
         </div>
@@ -115,7 +115,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { ArrowLeft, Star, StarFilled, Calendar, View, ChatDotRound, Promotion } from '@element-plus/icons-vue'
 import { HandThumbUpIcon } from '@heroicons/vue/24/outline'
-import { getFavorites, favoriteArticle } from '@/services/articles'
+import { getFavorites, removeFavorite } from '@/services/articles'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -140,19 +140,27 @@ const formatDate = (dateStr) => {
 }
 
 // 获取收藏列表
+let listRequest = 0
 const fetchFavorites = async () => {
+  const request = ++listRequest
   loading.value = true
   try {
     const response = await getFavorites({
       page: currentPage.value,
       pageSize: pageSize.value
     })
+    if (request !== listRequest) return
     articles.value = response.results
     totalArticles.value = response.count
   } catch (error) {
+    if (request !== listRequest) return
+    if (error.response?.status === 404 && currentPage.value > 1) {
+      currentPage.value = 1
+      return fetchFavorites()
+    }
     ElMessage.error('获取收藏列表失败')
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -162,15 +170,22 @@ const handlePageChange = (page) => {
   fetchFavorites()
 }
 
-// 取消收藏
+// 取消后重取当前页，补齐下一页的条目；末页清空时回到上一页。
+const removingId = ref(null)
 const unfavorite = async (article) => {
+  if (removingId.value !== null) return
+  removingId.value = article.id
   try {
-    await favoriteArticle(article.id)
-    ElMessage.success(t('myFavorites.unfavoriteSuccess'))
-    // 从列表中移除
-    articles.value = articles.value.filter(a => a.id !== article.id)
-    totalArticles.value--
-  } catch (error) {
+    const result = await removeFavorite(article.id)
+    if (!result.favorited) {
+      ElMessage.success(t('myFavorites.unfavoriteSuccess'))
+      if (articles.value.length === 1 && currentPage.value > 1) currentPage.value--
+    }
+    await fetchFavorites()
+  } catch {
+    // 请求失败保留原列表，供重试。
+  } finally {
+    removingId.value = null
   }
 }
 
@@ -433,7 +448,7 @@ onMounted(() => {
     font-size: 1.6rem;
   }
 
-  .favorite-item {
+  .favorites-list .favorite-item {
     flex-direction: column;
 
     .article-cover {
@@ -441,9 +456,9 @@ onMounted(() => {
       height: 150px;
     }
 
-    .article-meta {
+    .article-info .article-meta {
       flex-wrap: wrap;
-      gap: 10px !important;
+      gap: 10px;
     }
   }
 }

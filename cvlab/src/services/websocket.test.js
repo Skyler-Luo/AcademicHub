@@ -103,6 +103,39 @@ describe('WebSocket Service', () => {
   })
 
   describe('WebSocket 重连机制', () => {
+    it('切换连接后忽略旧连接延迟到达的事件', async () => {
+      const message = vi.fn()
+      const connection = vi.fn()
+      wsService.onMessage(message)
+      wsService.onConnection(connection)
+      wsService.connect()
+      const old = wsService.ws
+      wsService.disconnect()
+      wsService.connect()
+      await vi.advanceTimersByTimeAsync(20)
+      old.onmessage({ data: '{"type":"notification"}' })
+      old.onclose({ code: 1006 })
+      expect(message).not.toHaveBeenCalled()
+      expect(connection.mock.calls).toEqual([[false], [true]])
+      expect(wsService.reconnectTimer).toBeNull()
+      expect(wsService.isConnected()).toBe(true)
+    })
+
+    it('连续连接失败时按退避时间重试，达到上限后停止', async () => {
+      wsService.connect()
+      for (let attempt = 0; attempt <= wsService.maxReconnectAttempts; attempt++) {
+        wsService.ws.shouldFail = true
+        await vi.advanceTimersByTimeAsync(10)
+        expect(wsService.ws).toBeNull()
+        const delay = Math.min(3000 * 2 ** attempt, 30000)
+        await vi.advanceTimersByTimeAsync(delay - 1)
+        expect(wsService.ws).toBeNull()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(Boolean(wsService.ws)).toBe(attempt < wsService.maxReconnectAttempts)
+      }
+      expect(wsService.reconnectTimer).toBeNull()
+    })
+
     /**
      * 
      * 属性：对于任意次数的连接断开（在最大重连次数内），

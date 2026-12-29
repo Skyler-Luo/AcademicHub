@@ -47,7 +47,7 @@
                     </el-card>
                 </div>
 
-                <el-pagination v-if="filteredPapers.length > pageSize" v-model:current-page="currentPage"
+                <el-pagination :pager-count="5" v-if="filteredPapers.length > pageSize" v-model:current-page="currentPage"
                     v-model:page-size="pageSize" :page-sizes="[5, 10, 20]" :total="filteredPapers.length"
                     layout="total, sizes, prev, pager, next" class="pagination" />
             </el-tab-pane>
@@ -86,7 +86,7 @@
                         </div>
                     </el-card>
                 </div>
-                <el-pagination v-if="filteredProjects.length > pageSize" v-model:current-page="currentPage"
+                <el-pagination :pager-count="5" v-if="filteredProjects.length > pageSize" v-model:current-page="currentPage"
                     v-model:page-size="pageSize" :page-sizes="[5, 10, 20]" :total="filteredProjects.length"
                     layout="total, sizes, prev, pager, next" class="pagination" />
             </el-tab-pane>
@@ -118,7 +118,7 @@
                         </el-table-column>
                     </el-table>
                 </div>
-                <el-pagination v-if="filteredPatents.length > pageSize" v-model:current-page="currentPage"
+                <el-pagination :pager-count="5" v-if="filteredPatents.length > pageSize" v-model:current-page="currentPage"
                     v-model:page-size="pageSize" :page-sizes="[5, 10, 20]" :total="filteredPatents.length"
                     layout="total, sizes, prev, pager, next" class="pagination" />
             </el-tab-pane>
@@ -380,15 +380,15 @@ const handleResize = () => {
 
 onMounted(() => {
     // 拉取数据
-    getPublications({ page: 1, pageSize: 100 }).then(list => {
+    getPublications({ allPages: true, pageSize: 100 }).then(list => {
         if (Array.isArray(list)) papers.value = list;
     }).catch(() => { papers.value = []; });
 
-    getProjects({ page: 1, pageSize: 50 }).then(list => {
+    getProjects({ allPages: true, pageSize: 50 }).then(list => {
         if (Array.isArray(list)) projects.value = list;
     }).catch(() => { projects.value = []; });
 
-    getPatents({ page: 1, pageSize: 50 }).then(list => {
+    getPatents({ allPages: true, pageSize: 50 }).then(list => {
         if (Array.isArray(list)) patents.value = list;
     }).catch(() => { patents.value = []; });
 

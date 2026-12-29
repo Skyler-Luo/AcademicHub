@@ -1,34 +1,19 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
-import ElementPlus from 'element-plus'
-import 'element-plus/dist/index.css'
-import * as ElementPlusIconsVue from '@element-plus/icons-vue'
-import i18n from './plugins/i18n'
+import 'element-plus/es/components/base/style/css'
+// 下拉菜单和选择器以不同顺序依赖滚动条和弹层，共用同一份滚动条基础样式。
+import 'element-plus/es/components/scrollbar/style/css'
+import 'element-plus/es/components/message/style/css'
 import { createPinia } from 'pinia'
 // 导入动画效果
 import initAllAnimations from './assets/js/animation'
 // 导入兼容样式
 import './assets/styles/tailwind-compat.css'
-// 导入Montserrat字体
-import '@fontsource/montserrat/400.css'
-import '@fontsource/montserrat/500.css'
-import '@fontsource/montserrat/600.css'
-import '@fontsource/montserrat/700.css'
-import '@fontsource/cinzel'
-import '@fontsource/cinzel/500.css'
-import '@fontsource/cinzel/700.css'
-import '@fontsource/dancing-script'
-import '@fontsource/dancing-script/500.css'
-import '@fontsource/dancing-script/700.css'
-import '@fontsource/great-vibes'
-import '@fontsource/playfair-display'
-import '@fontsource/playfair-display/500.css'
-import '@fontsource/playfair-display/700.css'
-import '@fontsource/raleway/400.css'
-import '@fontsource/raleway/500.css'
-import '@fontsource/raleway/600.css'
-import '@fontsource/raleway/700.css'
+import '@fontsource/raleway/latin-400.css'
+import '@fontsource/raleway/latin-500.css'
+import '@fontsource/raleway/latin-600.css'
+import '@fontsource/raleway/latin-700.css'
 import '@/assets/styles/global.scss'
 
 // 添加ResizeObserver和Script error错误处理
@@ -62,22 +47,15 @@ const pinia = createPinia()
 // 创建Vue实例
 const app = createApp(App)
 
-// 全局注册Element Plus图标
-for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
-    app.component(key, component)
-}
-
-// 将全局属性添加到应用实例
-app.config.globalProperties.$t = i18n.global.t
-
-// 使用插件
+app.use(pinia)
 app.use(router)
-app.use(ElementPlus)
-app.use(i18n)
-app.use(pinia) // 使用 Pinia
 
-// 挂载应用
-app.mount('#app')
+// 与首个路由并行加载国际化资源，挂载前完成插件注册。
+import(/* webpackChunkName: "layout" */ './plugins/i18n').then(({ installI18n }) => {
+    installI18n(app)
+    app.mount('#app')
+    initAllAnimations()
+})
 
 // 在Vue应用挂载后初始化动画效果
 router.afterEach(() => {
@@ -85,9 +63,4 @@ router.afterEach(() => {
     setTimeout(() => {
         initAllAnimations()
     }, 100)
-})
-
-// 初始化首次加载的动画
-window.addEventListener('DOMContentLoaded', () => {
-    initAllAnimations()
 })

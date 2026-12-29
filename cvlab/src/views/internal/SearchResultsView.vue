@@ -57,7 +57,7 @@
             <h2 class="section-title">
               <el-icon><Document /></el-icon>
               {{ t('search.results.articles') }}
-              <el-tag size="small">{{ results.articles.length }}</el-tag>
+              <el-tag size="small">{{ results.article_count ?? results.articles.length }}</el-tag>
             </h2>
             <div class="result-list">
               <div 
@@ -67,12 +67,12 @@
                 @click="goToArticle(article.id)"
               >
                 <div class="item-content">
-                  <h3 class="item-title" v-html="highlightKeyword(article.title)"></h3>
-                  <p class="item-summary" v-html="highlightKeyword(article.summary || '')"></p>
+                  <h3 class="item-title"><HighlightedText :text="article.title" :keyword="searchKeyword" /></h3>
+                  <p class="item-summary"><HighlightedText :text="article.summary || ''" :keyword="searchKeyword" /></p>
                   <div class="item-meta">
                     <span class="meta-author">
                       <el-icon><User /></el-icon>
-                      {{ article.author?.username || '未知作者' }}
+                      {{ article.author?.username || article.author || '未知作者' }}
                     </span>
                     <span class="meta-date">
                       <el-icon><Calendar /></el-icon>
@@ -93,26 +93,26 @@
             <h2 class="section-title">
               <el-icon><Folder /></el-icon>
               {{ t('search.results.documents') }}
-              <el-tag size="small" type="success">{{ results.documents.length }}</el-tag>
+              <el-tag size="small" type="success">{{ results.document_count ?? results.documents.length }}</el-tag>
             </h2>
             <div class="result-list">
               <div 
                 v-for="doc in results.documents" 
                 :key="doc.id"
                 class="result-item document-item"
-                @click="goToResources"
+                @click="goToResources(doc)"
               >
                 <div class="item-icon">
                   <el-icon :size="24"><Document /></el-icon>
                 </div>
                 <div class="item-content">
-                  <h3 class="item-title" v-html="highlightKeyword(doc.title)"></h3>
-                  <p class="item-summary" v-html="highlightKeyword(doc.description || '')"></p>
+                  <h3 class="item-title"><HighlightedText :text="doc.file_name" :keyword="searchKeyword" /></h3>
+                  <p class="item-summary"><HighlightedText :text="doc.description || ''" :keyword="searchKeyword" /></p>
                   <div class="item-meta">
                     <el-tag size="small">{{ doc.file_type || '文档' }}</el-tag>
                     <span class="meta-date">
                       <el-icon><Calendar /></el-icon>
-                      {{ formatDate(doc.uploaded_at) }}
+                      {{ formatDate(doc.upload_time) }}
                     </span>
                   </div>
                 </div>
@@ -120,6 +120,9 @@
             </div>
           </div>
 
+          <el-button v-if="results.has_more" class="load-more" :loading="loadingMore" @click="performSearch(true)">
+            {{ t('search.loadMore') }}
+          </el-button>
         </template>
 
         <!-- 无结果 -->
@@ -136,13 +139,14 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { 
   Search, Document, Folder, 
   User, Calendar, View 
 } from '@element-plus/icons-vue'
+import HighlightedText from '@/components/internal/HighlightedText'
 import { globalSearch } from '@/services/search'
 
 const { t } = useI18n()
@@ -157,6 +161,8 @@ const results = ref({
   documents: []
 })
 const loading = ref(false)
+const loadingMore = ref(false)
+let currentPage = 1
 
 // 计算属性
 const hasResults = computed(() => {
@@ -165,29 +171,8 @@ const hasResults = computed(() => {
 })
 
 const totalCount = computed(() => {
-  return (results.value.articles?.length || 0) +
-         (results.value.documents?.length || 0)
+  return results.value.total_count ?? results.value.articles.length + results.value.documents.length
 })
-
-// 初始化
-onMounted(() => {
-  // 从 URL 参数获取搜索条件
-  searchKeyword.value = route.query.q || ''
-  searchType.value = route.query.type || ''
-  
-  if (searchKeyword.value) {
-    performSearch()
-  }
-})
-
-// 监听路由变化
-watch(() => route.query, (newQuery) => {
-  searchKeyword.value = newQuery.q || ''
-  searchType.value = newQuery.type || ''
-  if (searchKeyword.value) {
-    performSearch()
-  }
-}, { deep: true })
 
 // 执行搜索
 const handleSearch = () => {
@@ -204,38 +189,52 @@ const handleSearch = () => {
 }
 
 // 实际搜索逻辑
-const performSearch = async () => {
-  loading.value = true
-  
+let searchRequest = 0
+const performSearch = async (append = false) => {
+  if (append && loadingMore.value) return
+  const request = ++searchRequest
+  const page = append ? currentPage + 1 : 1
+  loading.value = !append
+  loadingMore.value = append
+
   try {
     const data = await globalSearch({
-      q: searchKeyword.value,
-      type: searchType.value || undefined,
+      q: route.query.q.trim(),
+      type: route.query.type || undefined,
+      page,
       pageSize: 50
     })
-    
-    results.value = {
-      articles: data.articles || [],
-      documents: data.documents || []
+    if (request !== searchRequest) return
+
+    const merge = key => {
+      const rows = data[key] || []
+      if (!append) return rows
+      const seen = new Set(results.value[key].map(row => row.id))
+      return [...results.value[key], ...rows.filter(row => !seen.has(row.id))]
     }
-  } catch (error) {
-    results.value = { articles: [], documents: [] }
+    results.value = { ...data, articles: merge('articles'), documents: merge('documents') }
+    currentPage = page
+  } catch {
+    if (!append && request === searchRequest) results.value = { articles: [], documents: [] }
   } finally {
-    loading.value = false
+    if (request === searchRequest) {
+      loading.value = false
+      loadingMore.value = false
+    }
   }
 }
 
-// 高亮关键词
-const highlightKeyword = (text) => {
-  if (!searchKeyword.value || !text) return text
-  const regex = new RegExp(`(${escapeRegExp(searchKeyword.value)})`, 'gi')
-  return text.replace(regex, '<mark>$1</mark>')
-}
-
-// 转义正则特殊字符
-const escapeRegExp = (string) => {
-  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
+watch(() => route.query, query => {
+  searchKeyword.value = typeof query.q === 'string' ? query.q.trim() : ''
+  searchType.value = typeof query.type === 'string' ? query.type : ''
+  if (searchKeyword.value) {
+    performSearch()
+  } else {
+    ++searchRequest
+    loading.value = false
+    results.value = { articles: [], documents: [] }
+  }
+}, { immediate: true })
 
 // 格式化日期
 const formatDate = (dateStr) => {
@@ -244,40 +243,23 @@ const formatDate = (dateStr) => {
   return date.toLocaleDateString('zh-CN')
 }
 
-// 获取状态类型
-const getStatusType = (status) => {
-  const typeMap = {
-    planning: 'info',
-    active: 'success',
-    completed: '',
-    paused: 'warning'
-  }
-  return typeMap[status] || 'info'
-}
-
-// 获取状态文本
-const getStatusText = (status) => {
-  const textMap = {
-    planning: '规划中',
-    active: '进行中',
-    completed: '已完成',
-    paused: '暂停'
-  }
-  return textMap[status] || status
-}
-
 // 导航方法
 const goToArticle = (id) => {
   router.push(`/community/articles/${id}`)
 }
 
-const goToResources = () => {
-  router.push('/community/resources')
+const goToResources = doc => {
+  router.push({ path: '/community/resources', query: { document: doc.id, q: doc.file_name } })
 }
 </script>
 
 
 <style lang="scss" scoped>
+.load-more {
+  display: flex;
+  margin: 24px auto;
+}
+
 .search-results-view {
   width: 100%;
   min-height: 100vh;

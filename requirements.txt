@@ -51,11 +51,11 @@ pycparser==2.22
 Pygments==2.19.1
 PyJWT==2.10.1
 pyOpenSSL==25.0.0
-pypiwin32==223
+pypiwin32==223; sys_platform == "win32"
 python-dateutil==2.9.0.post0
 python-slugify==8.0.4
 pytz==2024.2
-pywin32==310
+pywin32==310; sys_platform == "win32"
 requests==2.32.3
 service-identity==24.2.0
 setuptools==75.8.2

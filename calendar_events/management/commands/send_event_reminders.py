@@ -1,10 +1,28 @@
+import logging
 from datetime import timedelta
+from functools import partial
+
+from django.core.mail import send_mass_mail
 from django.core.management.base import BaseCommand
+from django.db import transaction
 from django.utils import timezone
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from notifications.utils import bulk_create_and_push_notifications
 from calendar_events.models import Event
+
+
+logger = logging.getLogger(__name__)
+
+
+def send_reminder_emails(addresses, content):
+    messages = [('AcademicHub 日程提醒', content, settings.DEFAULT_FROM_EMAIL, [address])
+                for address in addresses]
+    try:
+        send_mass_mail(messages)
+    except Exception:
+        # 邮件服务故障不应中断后续日程或回滚已发出的站内通知。
+        logger.exception('日程提醒邮件发送失败')
 
 
 class Command(BaseCommand):
@@ -28,6 +46,7 @@ class Command(BaseCommand):
             Event.objects.filter(id__in=events.values_list('id', flat=True)).update(upcoming_notified_at=now)
             return
 
+        emails = sorted({user.email.strip() for user in recipients if user.email and user.email.strip()})
         for event in events:
             event_time = timezone.localtime(event.start_time).strftime('%Y-%m-%d %H:%M')
             location_text = f"，地点 {event.location}" if event.location else ""
@@ -42,5 +61,12 @@ class Command(BaseCommand):
                 for user in recipients
             ]
 
-            bulk_create_and_push_notifications(notifications_data)
-            Event.objects.filter(id=event.id).update(upcoming_notified_at=now)
+            with transaction.atomic():
+                # 并发执行时，仅成功更新未提醒状态的任务负责发送。
+                claimed = Event.objects.filter(
+                    pk=event.pk, start_time=event.start_time, upcoming_notified_at__isnull=True
+                ).update(upcoming_notified_at=now)
+                if claimed:
+                    bulk_create_and_push_notifications(notifications_data)
+                    if emails and settings.EMAIL_BACKEND != 'django.core.mail.backends.dummy.EmailBackend':
+                        transaction.on_commit(partial(send_reminder_emails, emails, content))

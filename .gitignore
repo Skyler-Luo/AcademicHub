@@ -34,6 +34,7 @@ htmlcov/
 .ipynb_checkpoints/
 
 local_settings.py
+.django-dev-key
 db.sqlite3
 *.sqlite3
 media/

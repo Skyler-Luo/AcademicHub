@@ -2,6 +2,9 @@
  * 操作反馈消息提示工具
  * 统一处理各种操作的反馈消息
  */
+import 'element-plus/es/components/notification/style/css'
+import { Loading } from '@element-plus/icons-vue'
+import 'element-plus/es/components/message-box/style/css'
 import { ElMessage, ElNotification, ElMessageBox } from 'element-plus'
 
 /**
@@ -75,7 +78,7 @@ export function showLoading(message = '加载中...') {
     type: 'info',
     duration: 0,
     showClose: false,
-    icon: 'Loading'
+    icon: Loading
   })
 }
 

@@ -33,14 +33,15 @@
             v-for="event in day.events.slice(0, 3)"
             :key="event.id"
             class="event-marker"
-            :class="[`event-${event.event_type}`, { 'upcoming': isUpcoming(event) }]"
+            :class="{ upcoming: isUpcoming(event) }"
+            :style="{ '--event-color': event.event_type?.color || '#909399' }"
             :title="event.title"
           >
             <span class="event-dot"></span>
             <span class="event-title">{{ event.title }}</span>
           </div>
           <div v-if="day.events.length > 3" class="more-events">
-            +{{ day.events.length - 3 }} {{ t('community.sections.calendar.noEvents') }}
+            {{ t('community.sections.calendar.moreEvents', { count: day.events.length - 3 }) }}
           </div>
         </div>
       </div>
@@ -49,6 +50,7 @@
 </template>
 
 <script setup>
+import { eventsOnDate } from '@/services/calendar'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -143,13 +145,8 @@ const calendarDays = computed(() => {
   return days
 })
 
-// 获取指定日期的事件
 function getEventsForDate(date) {
-  const dateStr = formatDateStr(date)
-  return props.events.filter(event => {
-    const eventDate = new Date(event.start_time)
-    return formatDateStr(eventDate) === dateStr
-  })
+  return eventsOnDate(props.events, date)
 }
 
 // 格式化日期为 YYYY-MM-DD
@@ -192,7 +189,7 @@ function handleDayClick(day) {
 
 .weekday-header {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   background: #f5f7fa;
   border-bottom: 1px solid #ebeef5;
   
@@ -207,7 +204,7 @@ function handleDayClick(day) {
 
 .date-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 
 .date-cell {
@@ -271,6 +268,7 @@ function handleDayClick(day) {
 }
 
 .event-marker {
+  background: color-mix(in srgb, var(--event-color) 10%, transparent);
   display: flex;
   align-items: center;
   gap: 4px;
@@ -280,6 +278,7 @@ function handleDayClick(day) {
   overflow: hidden;
   
   .event-dot {
+    background-color: var(--event-color);
     width: 6px;
     height: 6px;
     border-radius: 50%;
@@ -291,26 +290,6 @@ function handleDayClick(day) {
     overflow: hidden;
     text-overflow: ellipsis;
     color: #606266;
-  }
-  
-  &.event-meeting {
-    background-color: rgba(64, 158, 255, 0.1);
-    .event-dot { background-color: #409eff; }
-  }
-  
-  &.event-seminar {
-    background-color: rgba(103, 194, 58, 0.1);
-    .event-dot { background-color: #67c23a; }
-  }
-  
-  &.event-deadline {
-    background-color: rgba(245, 108, 108, 0.1);
-    .event-dot { background-color: #f56c6c; }
-  }
-  
-  &.event-other {
-    background-color: rgba(144, 147, 153, 0.1);
-    .event-dot { background-color: #909399; }
   }
   
   &.upcoming {
@@ -343,7 +322,13 @@ function handleDayClick(day) {
     font-size: 12px;
   }
   
+  .event-markers {
+    flex-flow: row wrap;
+  }
+
   .event-marker {
+    background: transparent;
+    padding: 2px 1px;
     .event-title {
       display: none;
     }

@@ -92,6 +92,17 @@ class PublicContentApiTests(APITestCase):
         self.assertIn("results", res.data)
         self.assertGreaterEqual(len(res.data["results"]), 1)
 
+    def test_public_news_deep_link_uses_publication_locale_and_local_date(self):
+        from datetime import datetime
+        item = NewsItem.objects.create(title='Link', locale='en',
+                                       published_at=datetime.fromisoformat('2026-04-30T18:00:00+00:00'))
+        url = f'/api/public/news-items/{item.pk}/'
+        self.assertEqual(self.client.get(url).data['date'], '2026-05-01')
+        self.assertEqual(self.client.get(url).data['locale'], 'en')
+        item.is_published = False
+        item.save()
+        self.assertEqual(self.client.get(url).status_code, 404)
+
     def test_public_news_view_increment(self):
         res = self.client.post(f"/api/public/news-items/{self.news.id}/view/?locale=zh-Hans")
         self.assertEqual(res.status_code, status.HTTP_200_OK)

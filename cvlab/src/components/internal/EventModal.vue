@@ -75,7 +75,7 @@
       </el-form-item>
       
       <el-row :gutter="16">
-        <el-col :span="12">
+        <el-col :span="12" :xs="24">
           <el-form-item :label="t('community.sections.calendar.form.startTime')" prop="start_time">
             <el-date-picker
               v-model="formData.start_time"
@@ -86,7 +86,7 @@
             />
           </el-form-item>
         </el-col>
-        <el-col :span="12">
+        <el-col :span="12" :xs="24">
           <el-form-item :label="t('community.sections.calendar.form.endTime')" prop="end_time">
             <el-date-picker
               v-model="formData.end_time"
@@ -146,6 +146,7 @@
 <script setup>
 import { ref, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import 'element-plus/es/components/message-box/style/css'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Calendar, Location, User } from '@element-plus/icons-vue'
 import { createEvent, updateEvent, deleteEvent } from '@/services/calendar'
@@ -201,19 +202,10 @@ const formData = ref({
   location: ''
 })
 
-// 事件类型选项 (从 props 获取动态类型)
-const eventTypes = computed(() => {
-  if (props.eventTypeList && props.eventTypeList.length > 0) {
-    return props.eventTypeList.map(t => ({ value: t.id, label: t.name, color: t.color }))
-  }
-  // 兼容旧数据的静态类型
-  return [
-    { value: 'meeting', label: t('community.sections.calendar.eventTypes.meeting') },
-    { value: 'seminar', label: t('community.sections.calendar.eventTypes.seminar') },
-    { value: 'deadline', label: t('community.sections.calendar.eventTypes.deadline') },
-    { value: 'other', label: t('community.sections.calendar.eventTypes.other') }
-  ]
-})
+// 不向关联字段提交静态字符串，未配置事件类型时可以留空。
+const eventTypes = computed(() => props.eventTypeList
+  .filter(type => type.is_active || type.id === props.event?.event_type?.id)
+  .map(type => ({ value: type.id, label: type.name, color: type.color })))
 
 // 表单验证规则
 const formRules = {
@@ -245,14 +237,14 @@ watch(() => props.modelValue, (val) => {
         title: props.event.title || '',
         description: props.event.description || '',
         event_type_id: props.event.event_type?.id || null,
-        start_time: props.event.start_time || '',
-        end_time: props.event.end_time || '',
+        start_time: formatDateTimeForPicker(props.event.start_time),
+        end_time: props.event.end_time ? formatDateTimeForPicker(props.event.end_time) : '',
         location: props.event.location || ''
       }
     } else if (props.initialMode === 'create') {
       // 创建新事件
       const startTime = props.initialDate || new Date()
-      const defaultTypeId = props.eventTypeList.length > 0 ? props.eventTypeList[0].id : null
+      const defaultTypeId = eventTypes.value[0]?.value ?? null
       formData.value = {
         title: '',
         description: '',
@@ -331,18 +323,24 @@ function handleClose() {
 
 // 提交表单
 async function handleSubmit() {
-  if (!formRef.value) return
-  
+  if (!formRef.value || submitting.value) return
+  submitting.value = true
   try {
-    await formRef.value.validate()
-    submitting.value = true
-    
+    if (!await formRef.value.validate().catch(() => false)) return
+    const form = formData.value
+    const data = {
+      ...form,
+      event_type_id: form.event_type_id || null,
+      start_time: new Date(form.start_time).toISOString(),
+      end_time: form.end_time ? new Date(form.end_time).toISOString() : null
+    }
+
     if (mode.value === 'create') {
-      const newEvent = await createEvent(formData.value)
+      const newEvent = await createEvent(data)
       ElMessage.success(t('community.sections.calendar.messages.createSuccess'))
       emit('created', newEvent)
     } else {
-      const updatedEvent = await updateEvent(props.event.id, formData.value)
+      const updatedEvent = await updateEvent(props.event.id, data)
       ElMessage.success(t('community.sections.calendar.messages.updateSuccess'))
       emit('updated', updatedEvent)
     }
@@ -364,7 +362,7 @@ async function handleDelete() {
       t('community.sections.calendar.messages.deleteConfirm'),
       t('community.sections.calendar.deleteEvent'),
       {
-        confirmButtonText: t('common.save'),
+        confirmButtonText: t('common.confirm'),
         cancelButtonText: t('common.cancel'),
         type: 'warning'
       }

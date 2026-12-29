@@ -1,8 +1,8 @@
 """全局搜索和统计 API 测试套件"""
+from datetime import datetime, timedelta
+from unittest.mock import patch
 from django.urls import reverse
 from django.contrib.auth import get_user_model
-from django.utils import timezone
-from datetime import timedelta
 from rest_framework.test import APITestCase
 from rest_framework import status
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -11,7 +11,6 @@ from hypothesis.extra.django import TestCase as HypothesisTestCase
 
 from articles.models import Article, Category
 from documents.models import Document
-from projects.models import Project
 from comments.models import Comment
 
 CustomUser = get_user_model()
@@ -39,14 +38,10 @@ class GlobalSearchTests(APITestCase):
             category=cls.category,
             status='published'
         )
-        # 创建测试项目
-        cls.project = Project.objects.create(
-            title='深度学习研究项目',
-            description='使用 Python 进行深度学习研究',
-            status='active',
-            start_date=timezone.now().date()
+        cls.document = Document.objects.create(
+            author=cls.user, file='research.pdf', description='使用 Python 进行深度学习研究'
         )
-    
+
     def setUp(self):
         refresh = RefreshToken.for_user(self.user)
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
@@ -66,13 +61,13 @@ class GlobalSearchTests(APITestCase):
         self.assertIn('articles', response.data)
         self.assertGreater(len(response.data['articles']), 0)
     
-    def test_search_projects(self):
-        """测试搜索项目"""
+    def test_search_documents(self):
+        """测试搜索文档"""
         url = reverse('global-search') + '?q=深度学习'
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn('projects', response.data)
-        self.assertGreater(len(response.data['projects']), 0)
+        self.assertIn('documents', response.data)
+        self.assertGreater(len(response.data['documents']), 0)
     
     def test_search_by_type(self):
         """测试按类型筛选搜索"""
@@ -81,14 +76,75 @@ class GlobalSearchTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         # 只返回文章，其他类型为空
         self.assertGreater(len(response.data['articles']), 0)
-        self.assertEqual(len(response.data['projects']), 0)
+        self.assertEqual(len(response.data['documents']), 0)
     
+    def test_search_page_size_and_invalid_limits(self):
+        url = reverse('global-search')
+        Article.objects.create(title='Python', body='Python', author=self.user, status='published')
+        pages = [self.client.get(url, {'q': 'Python', 'page_size': 1, 'page': n}).data for n in (1, 2)]
+        self.assertEqual([page['total_count'] for page in pages], [3, 3])
+        self.assertEqual([page['has_more'] for page in pages], [True, False])
+        self.assertEqual((pages[0]['article_count'], pages[0]['document_count']), (2, 1))
+        first, second = (page['articles'] for page in pages)
+        self.assertEqual(len(first), 1)
+        self.assertEqual(len(second), 1)
+        self.assertNotEqual(first[0]['id'], second[0]['id'])
+        for limit in ['bad', -1, 0, 101]:
+            self.assertEqual(self.client.get(url, {'q': 'Python', 'limit': limit}).status_code, 400)
+
     def test_search_requires_auth(self):
         """测试搜索需要认证"""
         self.client.credentials()  # 清除认证
         url = reverse('global-search') + '?q=Python'
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+
+class AnalyticsCalendarTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.now = datetime.fromisoformat('2026-01-02T03:00:00+08:00')
+        cls.author = CustomUser.objects.create_user(username='writer')
+        cls.other = CustomUser.objects.create_user(username='other')
+        for index, days_ago in enumerate((0, 1, 3, 6, 7, 29, 30, 89, 90, 364, 365)):
+            moment = cls.now - timedelta(days=days_ago, hours=2)
+            article = Article.objects.create(
+                title=f'Post {index}', body='Article body', author=cls.author,
+                created_at=moment - timedelta(days=100), published_at=moment, status='published'
+            )
+            Comment.objects.create(article=article, author=cls.author, content='Reply', created=moment)
+        Article.objects.create(title='Draft', body='hidden', author=cls.author, status='draft')
+
+    def test_global_and_personal_charts_count_each_post_once_across_new_year(self):
+        self.client.force_authenticate(self.author)
+        with patch('search.views.timezone.now', return_value=self.now):
+            for days, expected in [(7, 4), (30, 6), (90, 8), (365, 10)]:
+                for extra in ({}, {'user_id': self.author.pk}):
+                    response = self.client.get(reverse('analytics'), {'time_range': f'{days}d', **extra})
+                    self.assertEqual(response.status_code, 200)
+                    data = response.data
+                    activity = data['user_activity']
+                    self.assertEqual(sum(activity['articles']), expected)
+                    self.assertEqual(sum(activity['comments']), expected)
+                    self.assertEqual(data['article_trend']['counts'], activity['articles'])
+                    self.assertEqual(data['comment_stats']['counts'], activity['comments'])
+                    self.assertEqual(len(set(activity['dates'])), len(activity['dates']))
+                    if days <= 30:
+                        self.assertEqual(len(activity['dates']), days)
+                        self.assertEqual(activity['dates'][-1], '01-02')
+                        self.assertEqual(activity['articles'][-1], 1)
+                    elif days == 90:
+                        self.assertIn(len(activity['dates']), (13, 14))
+                    if not extra:
+                        self.assertEqual(data['user_comparison']['article_counts'], [expected])
+
+    def test_user_chart_is_scoped_and_empty_periods_are_zero(self):
+        self.client.force_authenticate(self.other)
+        self.assertEqual(self.client.get(reverse('analytics'), {'user_id': self.author.pk}).status_code, 403)
+        data = self.client.get(reverse('analytics'), {'user_id': self.other.pk, 'time_range': '7d'}).data
+        self.assertEqual(data['article_trend']['counts'], [0] * 7)
+        self.assertEqual(data['stats']['view_count'], 0)
+        self.assertFalse(data['category_distribution'])
 
 
 class DashboardTests(APITestCase):
@@ -139,8 +195,8 @@ class DashboardTests(APITestCase):
         
         # 验证统计数据字段
         stats = response.data['statistics']
-        self.assertIn('total_articles', stats)
-        self.assertIn('total_comments', stats)
+        self.assertIn('article_count', stats)
+        self.assertIn('comment_count', stats)
         self.assertIn('active_users', stats)
     
     def test_dashboard_requires_auth(self):
@@ -184,7 +240,7 @@ class DashboardTests(APITestCase):
                 )
 
 
-class GlobalSearchTests(HypothesisTestCase):
+class GlobalSearchPropertyTests(HypothesisTestCase):
     """全局搜索属性测试套件"""
     
     @classmethod
@@ -200,14 +256,14 @@ class GlobalSearchTests(HypothesisTestCase):
     @classmethod
     def tearDownClass(cls):
         Article.objects.filter(author=cls.user).delete()
-        Project.objects.all().delete()
+        Document.objects.filter(author=cls.user).delete()
         cls.category.delete()
         cls.user.delete()
         super().tearDownClass()
     
     def setUp(self):
         Article.objects.filter(author=self.user).delete()
-        Project.objects.all().delete()
+        Document.objects.filter(author=self.user).delete()
     
     @given(
         keyword=st.text(min_size=2, max_size=20, alphabet=st.characters(
@@ -219,7 +275,7 @@ class GlobalSearchTests(HypothesisTestCase):
     def test_search_coverage(self, keyword):
         """全局搜索覆盖
 
-        搜索请求，结果应包含标题或内容匹配关键词的文章、资源和项目
+        搜索请求，结果应包含标题或内容匹配关键词的文章和文档
         """
         keyword = keyword.strip()
         
@@ -250,20 +306,16 @@ class GlobalSearchTests(HypothesisTestCase):
             status='published'
         )
         
-        # 创建包含关键词的项目
-        project_with_keyword = Project.objects.create(
-            title=f'项目标题包含 {keyword}',
-            description='项目描述',
-            status='active',
-            start_date=timezone.now().date()
+        document_with_keyword = Document.objects.create(
+            author=self.user, file='sample.pdf', description=f'文档描述包含 {keyword}'
         )
-        
+
         # 执行搜索 - 使用 force_authenticate 进行认证
         from search.views import GlobalSearchView
         from rest_framework.test import APIRequestFactory, force_authenticate
         
         factory = APIRequestFactory()
-        request = factory.get(f'/api/search/?q={keyword}')
+        request = factory.get('/api/search/', {'q': keyword})
         force_authenticate(request, user=self.user)
         
         view = GlobalSearchView.as_view()
@@ -283,16 +335,16 @@ class GlobalSearchTests(HypothesisTestCase):
         self.assertNotIn(article_no_keyword.id, article_ids,
             f"不包含关键词 '{keyword}' 的文章不应该被搜索到")
         
-        # 验证包含关键词的项目被找到
-        project_ids = [p['id'] for p in response.data['projects']]
-        self.assertIn(project_with_keyword.id, project_ids,
-            f"标题包含关键词 '{keyword}' 的项目应该被搜索到")
+        # 验证包含关键词的文档被找到
+        document_ids = [p['id'] for p in response.data['documents']]
+        self.assertIn(document_with_keyword.id, document_ids,
+            f"描述包含关键词 '{keyword}' 的文档应该被搜索到")
         
         # 清理
         article_with_keyword.delete()
         article_body_keyword.delete()
         article_no_keyword.delete()
-        project_with_keyword.delete()
+        document_with_keyword.delete()
 
 
 class DashboardStatisticsTests(HypothesisTestCase):
@@ -370,7 +422,7 @@ class DashboardStatisticsTests(HypothesisTestCase):
         self.assertEqual(response.status_code, 200)
         
         # 验证文章总数等于数据库中已发布文章的实际数量
-        reported_count = response.data['statistics']['total_articles']
+        reported_count = response.data['statistics']['article_count']
         self.assertEqual(reported_count, actual_published_count,
             f"报告的文章总数 {reported_count} 应等于实际已发布文章数 {actual_published_count}")
         
@@ -430,7 +482,7 @@ class DashboardStatisticsTests(HypothesisTestCase):
         self.assertEqual(response.status_code, 200)
         
         # 验证评论总数等于数据库中评论的实际数量
-        reported_count = response.data['statistics']['total_comments']
+        reported_count = response.data['statistics']['comment_count']
         self.assertEqual(reported_count, actual_comment_count,
             f"报告的评论总数 {reported_count} 应等于实际评论数 {actual_comment_count}")
         

@@ -4,9 +4,9 @@
             <div class="analytics-header">
                 <span>{{ t('profile.analytics.title') }}</span>
                 <el-radio-group v-model="timeRange" @change="loadData" size="small">
-                    <el-radio-button label="7d">{{ t('analytics.timeRange.week') }}</el-radio-button>
-                    <el-radio-button label="30d">{{ t('analytics.timeRange.month') }}</el-radio-button>
-                    <el-radio-button label="90d">{{ t('analytics.timeRange.quarter') }}</el-radio-button>
+                    <el-radio-button value="7d">{{ t('analytics.timeRange.week') }}</el-radio-button>
+                    <el-radio-button value="30d">{{ t('analytics.timeRange.month') }}</el-radio-button>
+                    <el-radio-button value="90d">{{ t('analytics.timeRange.quarter') }}</el-radio-button>
                 </el-radio-group>
             </div>
         </template>
@@ -41,7 +41,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
-import * as echarts from 'echarts'
+import * as echarts from '@/plugins/charts'
 import { Document, ChatDotRound, View } from '@element-plus/icons-vue'
 import { HandThumbUpIcon } from '@heroicons/vue/24/outline'
 import { getAnalyticsData } from '@/services/analytics'
@@ -56,20 +56,24 @@ const articleChart = ref(null)
 const categoryChart = ref(null)
 
 let charts = []
+let requestId = 0
 
-onMounted(async () => {
-    await loadData()
+onMounted(() => {
+    loadData()
     window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
+    ++requestId
     charts.forEach(chart => chart?.dispose())
     window.removeEventListener('resize', handleResize)
 })
 
 const loadData = async () => {
+    const request = ++requestId
     try {
         const data = await getAnalyticsData(timeRange.value, authStore.user.id)
+        if (request !== requestId) return
         
         // 更新统计数据
         stats.value = [
@@ -124,7 +128,7 @@ const loadData = async () => {
         ]
         
         await nextTick()
-        initCharts(data)
+        if (request === requestId) initCharts(data)
     } catch (error) {
     }
 }

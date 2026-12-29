@@ -41,6 +41,8 @@ import { init3DHoverEffects } from '@/components/home/AnimationHelpers.js'
 import initAllAnimations from '@/assets/js/animation'
 
 // 导入组件
+// 首页的“查看更多”链接直接复用按钮样式。
+import 'element-plus/es/components/button/style/css'
 import HeroCarousel from '@/components/home/HeroCarousel.vue'
 import LabIntro from '@/components/home/LabIntro.vue'
 import ResearchDirections from '@/components/home/ResearchDirections.vue'

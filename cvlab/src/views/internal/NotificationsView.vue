@@ -96,7 +96,7 @@
 
           <!-- 分页 -->
           <div class="pagination-container">
-            <el-pagination background layout="prev, pager, next, total" :total="totalNotifications"
+            <el-pagination :pager-count="5" background layout="prev, pager, next, total" :total="totalNotifications"
               :page-size="pageSize" :current-page="currentPage" @current-change="handlePageChange" />
           </div>
         </div>
@@ -227,7 +227,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -235,6 +235,7 @@ import { ArrowLeft, Bell, Check, ChatDotRound, ChatLineRound, Star, Document, Wa
 import { HandThumbUpIcon } from '@heroicons/vue/24/outline'
 import { getNotifications, markAsRead, markAllAsRead, createAnnouncement } from '@/services/notifications'
 import { getUserList } from '@/services/user'
+import { notificationTarget } from '@/utils/notificationNavigation'
 import { useAuthStore } from '@/store/auth'
 
 const { t } = useI18n()
@@ -269,7 +270,7 @@ const userSearchKeyword = ref('')
 
 // 判断是否为管理员
 const isAdmin = computed(() => {
-  return authStore.user?.role === 'admin' || authStore.user?.is_staff || authStore.user?.is_superuser
+  return !!authStore.user?.is_staff
 })
 
 // 格式化时间
@@ -347,19 +348,22 @@ const getNotificationMessage = (notification) => {
 }
 
 // 获取通知列表
+let listRequest = 0
 const fetchNotifications = async () => {
+  const request = ++listRequest
   loading.value = true
   try {
     const response = await getNotifications({
       page: currentPage.value,
       pageSize: pageSize.value
     })
+    if (request !== listRequest) return
     notifications.value = response.results
     totalNotifications.value = response.count
   } catch (error) {
-    ElMessage.error('获取通知列表失败')
+    if (request === listRequest) ElMessage.error('获取通知列表失败')
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -380,7 +384,7 @@ const markAllRead = async () => {
     // 触发全局事件，通知 NotificationBell 更新未读数量
     window.dispatchEvent(new CustomEvent('notification-read'))
   } catch (error) {
-    ElMessage.error('标记全部已读失败')
+    ElMessage.error(t('notifications.markAllReadFailed'))
   } finally {
     markingAll.value = false
   }
@@ -394,50 +398,38 @@ const showNotificationDetail = (notification) => {
 
 // 弹窗关闭时标记为已读
 const handleDialogClose = async () => {
-  if (selectedNotification.value && !selectedNotification.value.is_read) {
-    try {
-      await markAsRead(selectedNotification.value.id)
-      // 更新列表中的已读状态
-      const index = notifications.value.findIndex(n => n.id === selectedNotification.value.id)
-      if (index !== -1) {
-        notifications.value[index] = { ...notifications.value[index], is_read: true }
-      }
-      // 触发全局事件，通知 NotificationBell 更新未读数量
-      window.dispatchEvent(new CustomEvent('notification-read'))
-    } catch (error) {
-    }
+  // 用户可能在已读请求返回前打开下一条通知。
+  const notification = selectedNotification.value
+  if (!notification || notification.is_read) return
+
+  try {
+    await markAsRead(notification.id)
+    const item = notifications.value.find(n => n.id === notification.id)
+    if (item) item.is_read = true
+    window.dispatchEvent(new CustomEvent('notification-read'))
+  } catch {
+    ElMessage.error(t('notifications.markAllReadFailed'))
   }
-  selectedNotification.value = null
 }
 
 // 跳转到相关内容
 const goToRelatedContent = () => {
-  if (!selectedNotification.value) return
-
-  detailDialogVisible.value = false
-
   const notification = selectedNotification.value
-
-  // 跳转到相关内容
-  if (notification.related_article) {
-    // 如果有关联评论，跳转到文章并定位到评论
-    if (notification.related_comment) {
-      router.push({
-        path: `/community/articles/${notification.related_article}`,
-        hash: `#comment-${notification.related_comment}`
-      })
-    } else {
-      router.push(`/community/articles/${notification.related_article}`)
-    }
-  }
+  if (!notification?.related_article) return
+  // 已读状态由弹窗关闭回调更新，避免重复写入。
+  detailDialogVisible.value = false
+  router.push(notificationTarget(notification))
 }
 
 // 导航
 const goBack = () => router.push('/community/profile')
 
 // 搜索用户
+let userRequest = 0
 const searchUsers = async (query) => {
+  const request = ++userRequest
   if (!query || query.length < 1) {
+    userListLoading.value = false
     userList.value = []
     return
   }
@@ -445,17 +437,20 @@ const searchUsers = async (query) => {
   userListLoading.value = true
   try {
     const response = await getUserList({ search: query, page_size: 50 })
-    userList.value = response.results || []
+    if (request === userRequest) userList.value = response.results || []
   } catch (error) {
+    if (request !== userRequest) return
     ElMessage.error('搜索用户失败')
     userList.value = []
   } finally {
-    userListLoading.value = false
+    if (request === userRequest) userListLoading.value = false
   }
 }
 
 // 打开发布公告弹窗
 const openAnnouncementDialog = () => {
+  ++userRequest
+  userListLoading.value = false
   announcementForm.value = {
     content: '',
     target: 'all',
@@ -468,6 +463,7 @@ const openAnnouncementDialog = () => {
 
 // 发布公告
 const handleCreateAnnouncement = async () => {
+  if (submittingAnnouncement.value) return
   if (!announcementForm.value.content.trim()) {
     ElMessage.warning('请输入公告内容')
     return
@@ -484,6 +480,7 @@ const handleCreateAnnouncement = async () => {
     ElMessage.success(result.message || '公告发布成功')
     announcementDialogVisible.value = false
     // 刷新通知列表
+    currentPage.value = 1
     fetchNotifications()
   } catch (error) {
     ElMessage.error(error.response?.data?.error || '发布公告失败')
@@ -495,6 +492,13 @@ const handleCreateAnnouncement = async () => {
 // 初始化
 onMounted(() => {
   fetchNotifications()
+  window.addEventListener('new-notification', fetchNotifications)
+  window.addEventListener('notification-read', fetchNotifications)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('new-notification', fetchNotifications)
+  window.removeEventListener('notification-read', fetchNotifications)
 })
 </script>
 

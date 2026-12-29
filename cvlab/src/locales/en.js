@@ -1,7 +1,31 @@
 // 英文语言包
 export default {
+    newsPage: {
+        category: 'Category',
+        to: 'to',
+        start: 'Start date',
+        end: 'End date',
+        keywords: 'Search news',
+        sidebar: 'Popular news and archives',
+        collapse: 'Collapse',
+        expand: 'Expand',
+        popular: 'Popular news',
+        archive: 'Archives',
+        empty: 'No news found',
+        back: 'Back to news',
+        date: 'Published',
+        print: 'Print',
+        previous: 'Previous',
+        next: 'Next',
+        related: 'Related news',
+        copied: 'News link copied',
+        copy: 'Copy this news link',
+        missing: 'News item unavailable',
+        failed: 'Could not load news'
+    },
     // 通用词汇
     common: {
+        backToTop: 'Back to top',
         comingSoon: 'Coming Soon',
         featureInDevelopment: 'This feature is under development...',
         title: 'Title',
@@ -318,6 +342,9 @@ export default {
                     deadline: 'Deadline',
                     other: 'Other'
                 },
+                moreEvents: '+{count} more',
+                dayEvents: 'Events on {date}',
+                loadFailed: 'Could not load events',
                 noEvents: 'No events',
                 createEvent: 'New Event',
                 editEvent: 'Edit Event',
@@ -376,6 +403,20 @@ export default {
         }
     },
     // 添加登录相关的翻译
+    recovery: {
+        optionalEmail: 'Email (optional, for password recovery)',
+        title: 'Reset your password',
+        choose: 'Choose a new password',
+        hint: 'Enter your username and the email on your profile. If you have no email on file or cannot receive messages, contact an administrator.',
+        send: 'Send reset link',
+        submit: 'Reset password',
+        again: 'Request another link',
+        login: 'Back to sign in',
+        sent: 'If the details match, a reset link will be sent to this address. The link expires in one hour.',
+        disabled: 'Email recovery is unavailable. Please contact an administrator.',
+        invalid: 'This link is incomplete. Please request a new link.',
+        success: 'Your password was reset. Please sign in.'
+    },
     login: {
         title: 'Sign In',
         subtitle: 'Welcome back to Sisyphus CV Lab',
@@ -525,6 +566,7 @@ export default {
         markAllReadSuccess: 'All marked as read',
         viewAll: 'View All Notifications',
         empty: 'No notifications',
+        dismiss: 'Dismiss notification',
         newNotification: 'New Notification',
         emptyState: {
             title: 'No Notifications',
@@ -587,6 +629,7 @@ export default {
     },
     // Global Search
     search: {
+        loadMore: 'Load more',
         title: 'Global Search',
         placeholder: 'Search articles, resources...',
         searching: 'Searching...',
@@ -645,6 +688,7 @@ export default {
         filterByType: 'Filter by type',
         download: 'Download',
         downloadStarted: 'Download started',
+        fileMissing: 'File not found. Please ask the uploader to upload it again.',
         downloadFailed: 'Download failed',
         confirmDelete: 'Are you sure you want to delete this resource?',
         deleteSuccess: 'Deleted successfully',

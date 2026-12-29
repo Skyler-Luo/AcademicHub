@@ -143,7 +143,7 @@
 
 
                             <el-button 
-                                v-if="isAuthor" 
+                                v-if="canManageArticle"
                                 type="warning" 
                                 plain 
                                 @click="editArticle"
@@ -153,7 +153,7 @@
                             </el-button>
 
                             <el-popconfirm
-                                v-if="isAuthor"
+                                v-if="canManageArticle"
                                 title="确定要删除这篇文章吗？"
                                 confirm-button-text="确定"
                                 cancel-button-text="取消"
@@ -183,7 +183,7 @@
                             v-model="newComment"
                             placeholder="写下你的评论..."
                             @submit="submitComment"
-                            :loading="commentLoading"
+                            :submitting="commentLoading"
                         />
                     </div>
 
@@ -204,6 +204,14 @@
                             @delete="handleCommentDelete"
                         />
                     </div>
+                    <el-pagination :pager-count="5"
+                        v-if="rootCount > pageSize"
+                        :current-page="commentPage"
+                        :page-size="pageSize"
+                        :total="rootCount"
+                        layout="prev, pager, next"
+                        @current-change="changeCommentPage"
+                    />
                 </div>
             </section>
         </template>
@@ -211,7 +219,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -224,8 +232,8 @@ import { useAuthStore } from '@/store/auth'
 import MarkdownPreview from '@/components/internal/MarkdownPreview.vue'
 import CommentEditor from '@/components/internal/CommentEditor.vue'
 import CommentItem from '@/components/internal/CommentItem.vue'
-import { getArticle, likeArticle, favoriteArticle, deleteArticle } from '@/services/articles'
-import { getComments, createComment, likeComment, deleteComment } from '@/services/comments'
+import { canEditArticle, getArticle, likeArticle, favoriteArticle, deleteArticle } from '@/services/articles'
+import { getComments, createComment, toggleCommentLike, deleteComment } from '@/services/comments'
 
 const route = useRoute()
 const router = useRouter()
@@ -238,6 +246,10 @@ const commentEditorRef = ref(null)
 const loading = ref(true)
 const article = ref(null)
 const comments = ref([])
+const commentPage = ref(1)
+const pageSize = 20
+const rootCount = ref(0)
+let commentRequest = 0
 const commentsLoading = ref(false)
 const newComment = ref('')
 const commentLoading = ref(false)
@@ -263,11 +275,7 @@ const authorInitial = computed(() => {
     return (authorName.value || '').charAt(0).toUpperCase()
 })
 
-// 是否是作者
-const isAuthor = computed(() => {
-    if (!authStore.user || !article.value?.author) return false
-    return authStore.user.id === article.value.author.id
-})
+const canManageArticle = computed(() => canEditArticle(article.value, authStore.user))
 
 // 格式化日期
 const formatDate = (dateString) => {
@@ -297,15 +305,31 @@ const fetchArticle = async () => {
     }
 }
 
-// 获取评论列表
-const fetchComments = async () => {
+// 分页以顶级评论计数，标题保留包含回复的总数。
+const fetchComments = async (page = 1, focus) => {
+    const request = ++commentRequest
     commentsLoading.value = true
     try {
-        const response = await getComments({ article: articleId })
-        comments.value = response.results || response
+        const response = await getComments({ article: articleId, page, pageSize, focus })
+        if (request !== commentRequest) return false
+        comments.value = response.results
+        commentPage.value = response.page
+        rootCount.value = response.count
+        return true
     } catch (error) {
+        if (request === commentRequest && page > 1 && error.response?.status === 404) {
+            return fetchComments(1)
+        }
+        return false
     } finally {
-        commentsLoading.value = false
+        if (request === commentRequest) commentsLoading.value = false
+    }
+}
+
+const changeCommentPage = async page => {
+    if (await fetchComments(page)) {
+        await nextTick()
+        document.querySelector('.comments-section')?.scrollIntoView({ block: 'start' })
     }
 }
 
@@ -337,13 +361,14 @@ const handleFavorite = async () => {
 }
 
 // 分享文章
-const shareArticle = () => {
+const shareArticle = async () => {
     const url = window.location.href
-    navigator.clipboard.writeText(url).then(() => {
+    try {
+        await navigator.clipboard.writeText(url)
         ElMessage.success('链接已复制到剪贴板')
-    }).catch(() => {
-        ElMessage.info('请手动复制链接')
-    })
+    } catch {
+        window.prompt('请复制文章链接', url)
+    }
 }
 
 // 编辑文章
@@ -365,13 +390,9 @@ const handleDelete = async () => {
 }
 
 // 提交评论
-const submitComment = async (data) => {
-    // data 可能是字符串（旧版本）或对象（新版本带图片）
-    const commentData = typeof data === 'string' 
-        ? { content: data } 
-        : data
-    
-    if (!commentData.content || !commentData.content.trim()) {
+const submitComment = async (commentData) => {
+    if (commentLoading.value) return
+    if (!commentData.content?.trim() && !commentData.images?.length) {
         ElMessage.warning('请输入评论内容')
         return
     }
@@ -408,9 +429,10 @@ const submitComment = async (data) => {
 }
 
 // 回复评论
-const handleReply = async (parentComment, content) => {
+const handleReply = async (parentComment, content, done) => {
     if (!content || !content.trim()) {
         ElMessage.warning('请输入回复内容')
+        done?.(false)
         return
     }
     try {
@@ -419,12 +441,12 @@ const handleReply = async (parentComment, content) => {
             content: content.trim(),
             parent_id: parentComment.id
         })
+        done?.(true)
         ElMessage.success('回复成功')
-        
-        // 刷新评论列表
-        await fetchComments()
+        await fetchComments(commentPage.value, newReply.id)
         article.value.comment_count = (article.value.comment_count || 0) + 1
     } catch (error) {
+        done?.(false)
         const errorMsg = error.response?.data?.content?.[0] 
             || error.response?.data?.detail 
             || '回复失败'
@@ -435,10 +457,9 @@ const handleReply = async (parentComment, content) => {
 // 点赞评论
 const handleCommentLike = async (comment) => {
     try {
-        const result = await likeComment(comment.id)
-        comment.is_liked = result.liked
-        comment.like_count = result.like_count
+        await toggleCommentLike(comment)
     } catch (error) {
+        if (error.response?.status === 404) ElMessage.warning('该评论已不存在')
     }
 }
 
@@ -447,7 +468,7 @@ const handleCommentDelete = async (comment) => {
     try {
         await deleteComment(comment.id)
         ElMessage.success('评论已删除')
-        fetchComments()
+        await fetchComments(commentPage.value)
         article.value.comment_count = Math.max(0, (article.value.comment_count || 0) - 1)
     } catch (error) {
     }
@@ -463,35 +484,28 @@ const goBack = () => {
     router.push('/community/articles')
 }
 
-// 滚动到指定评论
-const scrollToComment = (commentId) => {
-  // 等待 DOM 更新后再滚动
-  setTimeout(() => {
-    const commentElement = document.getElementById(`comment-${commentId}`)
-    if (commentElement) {
-      commentElement.scrollIntoView({ 
-        behavior: 'smooth', 
-        block: 'center' 
-      })
-      // 添加高亮效果
-      commentElement.classList.add('highlight-comment')
-      setTimeout(() => {
-        commentElement.classList.remove('highlight-comment')
-      }, 2000)
+// 同一篇文章中点击另一条通知时，路由只改变 hash。
+const loadCommentTarget = async hash => {
+    const focus = /^#comment-(\d+)$/.exec(hash)?.[1]
+    if (!await fetchComments(1, focus) || !focus) return
+    await nextTick()
+    const target = document.getElementById('comment-' + focus)
+    if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        target.classList.add('highlight-comment')
+        setTimeout(() => target.classList.remove('highlight-comment'), 2000)
+    } else {
+        ElMessage.info('对应评论已不存在')
     }
-  }, 500)
 }
 
-// 初始化
+watch(() => route.hash, hash => {
+    if (article.value && route.params.id === articleId) loadCommentTarget(hash)
+})
+
 onMounted(async () => {
     await fetchArticle()
-    await fetchComments()
-    
-    // 检查 URL hash，如果有评论 ID 则滚动到该评论
-    if (route.hash && route.hash.startsWith('#comment-')) {
-        const commentId = route.hash.replace('#comment-', '')
-        scrollToComment(commentId)
-    }
+    if (article.value && route.params.id === articleId) await loadCommentTarget(route.hash)
 })
 </script>
 
@@ -752,6 +766,12 @@ onMounted(async () => {
 
 
 .comments-section {
+    scroll-margin-top: 90px;
+
+    .el-pagination {
+        justify-content: center;
+        margin-top: 24px;
+    }
     max-width: 800px;
     margin: 40px auto 0;
     padding: 0 20px;
@@ -824,15 +844,9 @@ onMounted(async () => {
             }
 
             .article-meta-info {
-                flex-wrap: nowrap;
+                flex-wrap: wrap;
                 gap: 12px;
-                overflow-x: auto;
-                scrollbar-width: none;
-                padding-right: 8px;
-
-                &::-webkit-scrollbar {
-                    display: none;
-                }
+                max-width: 100%;
 
                 .meta-item {
                     font-size: 12px;

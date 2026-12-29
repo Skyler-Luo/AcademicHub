@@ -69,6 +69,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
+import 'element-plus/es/components/message-box/style/css'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Edit, Delete } from '@element-plus/icons-vue'
 import { getEventTypes, createEventType, updateEventType, deleteEventType } from '@/services/calendar'
@@ -143,10 +144,10 @@ function openEditDialog(item) {
 
 // 提交表单
 async function handleSubmit() {
-  if (!formRef.value) return
+  if (!formRef.value || submitting.value) return
+  submitting.value = true
   try {
-    await formRef.value.validate()
-    submitting.value = true
+    if (!await formRef.value.validate().catch(() => false)) return
     if (isEdit.value) {
       await updateEventType(editingId.value, formData.value)
       ElMessage.success(t('calendar.eventTypes.updateSuccess'))
@@ -172,7 +173,7 @@ async function handleDelete(item) {
     await ElMessageBox.confirm(
       t('calendar.eventTypes.deleteConfirm', { name: item.name }),
       t('calendar.eventTypes.delete'),
-      { confirmButtonText: t('common.save'), cancelButtonText: t('common.cancel'), type: 'warning' }
+      { confirmButtonText: t('common.delete'), cancelButtonText: t('common.cancel'), type: 'warning' }
     )
     await deleteEventType(item.id)
     ElMessage.success(t('calendar.eventTypes.deleteSuccess'))

@@ -46,7 +46,7 @@
                 <Folder v-else />
               </el-icon>
               <div class="result-content">
-                <div class="result-title" v-html="highlightKeyword(item.title)"></div>
+                <div class="result-title"><HighlightedText :text="item.title || item.file_name" :keyword="searchKeyword" /></div>
                 <div class="result-meta">
                   <el-tag size="small" :type="getTypeTagType(item.type)">
                     {{ t(`search.types.${item.type}`) }}
@@ -79,6 +79,7 @@ import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Search, Document, Folder, Loading } from '@element-plus/icons-vue'
+import HighlightedText from '@/components/internal/HighlightedText'
 import { globalSearch } from '@/services/search'
 import { debounce } from 'lodash-es'
 
@@ -102,9 +103,11 @@ const focusInput = () => {
 }
 
 // 防抖搜索
-const debouncedSearch = debounce(async () => {
+let searchRequest = 0
+const debouncedSearch = debounce(async (request) => {
   if (!searchKeyword.value.trim()) {
     quickResults.value = []
+    loading.value = false
     searched.value = false
     return
   }
@@ -128,17 +131,17 @@ const debouncedSearch = debounce(async () => {
       results.push(...result.documents.map(item => ({ ...item, type: 'document' })))
     }
 
-    quickResults.value = results.slice(0, 5)
+    if (request === searchRequest) quickResults.value = results.slice(0, 5)
   } catch (error) {
-    quickResults.value = []
+    if (request === searchRequest) quickResults.value = []
   } finally {
-    loading.value = false
+    if (request === searchRequest) loading.value = false
   }
 }, 300)
 
 // 监听搜索关键词变化
 watch([searchKeyword, searchType], () => {
-  debouncedSearch()
+  debouncedSearch(++searchRequest)
 })
 
 // 执行搜索
@@ -168,17 +171,9 @@ const goToDetail = (item) => {
       router.push(`/community/articles/${item.id}`)
       break
     case 'document':
-      // 文档直接下载或跳转到资源页
-      router.push('/community/resources')
+      router.push({ path: '/community/resources', query: { document: item.id, q: item.file_name } })
       break
   }
-}
-
-// 高亮关键词
-const highlightKeyword = (text) => {
-  if (!searchKeyword.value || !text) return text
-  const regex = new RegExp(`(${searchKeyword.value})`, 'gi')
-  return text.replace(regex, '<mark>$1</mark>')
 }
 
 // 获取类型标签样式

@@ -12,7 +12,7 @@ def format_event_time(event_time):
 
 @receiver(post_save, sender=Event)
 def notify_event_created(sender, instance, created, **kwargs):
-    if not created or instance.notify_on_create_sent:
+    if kwargs.get('raw') or not created or instance.notify_on_create_sent:
         return
 
     CustomUser = get_user_model()
@@ -34,3 +34,4 @@ def notify_event_created(sender, instance, created, **kwargs):
         bulk_create_and_push_notifications(notifications_data)
 
     Event.objects.filter(id=instance.id).update(notify_on_create_sent=True)
+    instance.notify_on_create_sent = True

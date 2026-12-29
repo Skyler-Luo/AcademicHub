@@ -67,7 +67,7 @@ class Document(models.Model):
         verbose_name="文件",
         help_text="支持 PDF、Word、Excel、PowerPoint、图片、文本。最大 50MB。"
     )
-    file_type = models.CharField(max_length=50, null=True, blank=True, verbose_name="文件类型")
+    file_type = models.CharField(max_length=127, null=True, blank=True, verbose_name="文件类型")
     upload_time = models.DateTimeField(auto_now_add=True, verbose_name="上传时间")  # 上传时间
     description = models.TextField(blank=False, null=False, verbose_name="文件描述")  # 文件描述
     author = models.ForeignKey('accounts.CustomUser', on_delete=models.CASCADE, verbose_name="上传者")
@@ -88,4 +88,4 @@ class Document(models.Model):
     @property
     def file_url(self):
         """获取文件的 URL"""
-        return self.file.url
+        return self.file.url if self.file else None

@@ -4,6 +4,11 @@
  */
 import { apiClient, parsePaginatedResponse, buildQueryParams } from './api'
 
+// 与文章接口的作者或超级用户编辑权限保持一致。
+export function canEditArticle(article, user) {
+  return !!(article && user && (user.is_superuser || (user.id != null && user.id === article.author?.id)))
+}
+
 /**
  * 获取文章列表
  * @param {Object} options 查询参数
@@ -36,8 +41,11 @@ export async function getArticles(options = {}) {
  * @param {number|string} id 文章 ID 或 slug
  * @returns {Promise<Object>} 文章详情
  */
-export async function getArticle(id) {
-  const response = await apiClient.get(`/articles/${id}/`)
+export async function getArticle(id, { countView = true } = {}) {
+  const url = `/articles/${id}/`
+  const response = await apiClient.get(countView ? url : url + 'info/', {
+    params: { include_comments: false }
+  })
   return response.data
 }
 
@@ -83,6 +91,11 @@ export async function deleteArticle(id) {
  */
 export async function likeArticle(id) {
   const response = await apiClient.post(`/articles/${id}/like/`)
+  return response.data
+}
+
+export async function removeFavorite(id) {
+  const response = await apiClient.delete(`/articles/${id}/favorite/`)
   return response.data
 }
 
@@ -148,6 +161,15 @@ export async function getCategories() {
  */
 export async function createCategory(payload) {
   const response = await apiClient.post('/articles/categories/', payload)
+  return response.data
+}
+
+export async function uploadArticleCover(file) {
+  const data = new FormData()
+  data.append('file', file)
+  const response = await apiClient.post('/articles/cover-images/', data, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  })
   return response.data
 }
 

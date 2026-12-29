@@ -4,20 +4,55 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+from django.core.management.utils import get_random_secret_key
+
 # 项目路径
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 # 检测是否在测试环境
 TESTING = 'test' in sys.argv
 
-# 密钥配置，用于加密
-SECRET_KEY = "django-insecure-q!dp5!#^!6s*b5mmi43yia*a9fip_gk4bofrl2f%75m+641wd$"
+DEBUG = os.getenv('DJANGO_DEBUG', 'true').lower() in ('1', 'true', 'yes')
 
-# 调试模式
-DEBUG = True
 
-# 域名访问权限
-ALLOWED_HOSTS = ["*"]
+def env_list(name, default=''):
+    return [part.strip() for part in os.getenv(name, default).split(',') if part.strip()]
+
+
+def get_secret_key():
+    key = os.getenv('DJANGO_SECRET_KEY')
+    if key:
+        return key
+    if TESTING:
+        return get_random_secret_key()
+    if not DEBUG:
+        raise ImproperlyConfigured('生产环境必须设置 DJANGO_SECRET_KEY')
+
+    # 本机开发使用独立密钥，重启后已有会话仍可使用。
+    path = BASE_DIR / '.django-dev-key'
+    if not path.exists():
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, 'w', encoding='ascii') as stream:
+                stream.write(get_random_secret_key())
+    return path.read_text(encoding='ascii').strip()
+
+
+SECRET_KEY = get_secret_key()
+ALLOWED_HOSTS = env_list('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1,[::1]' if DEBUG else '')
+if not ALLOWED_HOSTS and not TESTING:
+    raise ImproperlyConfigured('请设置 DJANGO_ALLOWED_HOSTS')
+
+# 仅在确认外层代理和证书已配置后启用应用层 HTTPS 跳转及 HSTS。
+if not DEBUG and not TESTING:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_SSL_REDIRECT = os.getenv('DJANGO_SECURE_SSL_REDIRECT', 'false').lower() in ('1', 'true', 'yes')
+    SECURE_HSTS_SECONDS = int(os.getenv('DJANGO_SECURE_HSTS_SECONDS', '0'))
 
 # App列表
 INSTALLED_APPS = [
@@ -126,7 +161,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 # 配置 REST framework
 REST_FRAMEWORK = {
-    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'DEFAULT_PAGINATION_CLASS': 'AcademicHub.pagination.StandardPagination',
     'PAGE_SIZE': 8,
     'DEFAULT_FILTER_BACKENDS': ['django_filters.rest_framework.DjangoFilterBackend'],
     'DEFAULT_SCHEMA_CLASS': 'rest_framework.schemas.coreapi.AutoSchema',
@@ -136,8 +171,6 @@ REST_FRAMEWORK = {
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticatedOrReadOnly',
     ),
-    # 允许未认证请求通过认证层 (权限层再决定是否允许)
-    'UNAUTHENTICATED_USER': None,
 }
 
 # 在非测试环境下启用速率限制
@@ -155,20 +188,29 @@ if not TESTING:
 SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=14),
+    'CHECK_REVOKE_TOKEN': True,
+    'TOKEN_REFRESH_SERIALIZER': 'accounts.serializers.SessionRefreshSerializer',
 }
 
-# 允许所有来源（测试时使用，生产环境要更安全）
-CORS_ALLOW_ALL_ORIGINS = True
+# 未配置邮件服务时保留站内提醒，找回密码页会提示向管理员求助。
+FRONTEND_URL = os.getenv('DJANGO_FRONTEND_URL', 'http://localhost:8080' if DEBUG else '').rstrip('/')
+EMAIL_HOST = os.getenv('DJANGO_EMAIL_HOST', '')
+EMAIL_BACKEND = ('django.core.mail.backends.smtp.EmailBackend' if EMAIL_HOST
+                 else 'django.core.mail.backends.dummy.EmailBackend')
+EMAIL_PORT = int(os.getenv('DJANGO_EMAIL_PORT', '587'))
+EMAIL_HOST_USER = os.getenv('DJANGO_EMAIL_HOST_USER', '')
+EMAIL_HOST_PASSWORD = os.getenv('DJANGO_EMAIL_HOST_PASSWORD', '')
+EMAIL_USE_SSL = os.getenv('DJANGO_EMAIL_USE_SSL', 'false').lower() in ('1', 'true', 'yes')
+EMAIL_USE_TLS = not EMAIL_USE_SSL and os.getenv('DJANGO_EMAIL_USE_TLS', 'true').lower() in ('1', 'true', 'yes')
+EMAIL_TIMEOUT = 8
+DEFAULT_FROM_EMAIL = os.getenv('DJANGO_DEFAULT_FROM_EMAIL', EMAIL_HOST_USER or 'noreply@localhost')
+PASSWORD_RESET_TIMEOUT = 3600
 
-# 允许特定来源（推荐在生产环境使用）
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-    "http://localhost:8080",
-    "http://127.0.0.1:8080",
-]
-
-# 允许跨域携带认证信息（如果使用 JWT / Session 认证）
+CORS_ALLOWED_ORIGINS = env_list(
+    'DJANGO_CORS_ALLOWED_ORIGINS',
+    'http://localhost:5173,http://127.0.0.1:5173,http://localhost:8080,http://127.0.0.1:8080'
+    if DEBUG else '',
+)
 CORS_ALLOW_CREDENTIALS = True
 
 # 语言配置
@@ -186,6 +228,7 @@ USE_TZ = True
 
 # 静态资源路径
 STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
 
 # 默认主键类型
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
@@ -195,6 +238,11 @@ AUTH_USER_MODEL = "accounts.CustomUser"
 
 # 媒体文件存储根目录
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+if TESTING:
+    from tempfile import TemporaryDirectory
+
+    _test_media = TemporaryDirectory(prefix='academichub-tests-')
+    MEDIA_ROOT = _test_media.name
 
 # 媒体文件的 URL 前缀
 MEDIA_URL = '/media/'
@@ -232,33 +280,6 @@ CACHES = {
 # 使用缓存作为会话后端
 SESSION_ENGINE = "django.contrib.sessions.backends.cache"
 SESSION_CACHE_ALIAS = "default"
-
-# CORS 配置
-CORS_ALLOW_ALL_ORIGINS = True
-CORS_ALLOW_CREDENTIALS = True
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-]
-CORS_ALLOWED_METHODS = [
-    'DELETE',
-    'GET',
-    'OPTIONS',
-    'PATCH',
-    'POST',
-    'PUT',
-]
-CORS_ALLOWED_HEADERS = [
-    'accept',
-    'accept-encoding',
-    'authorization',
-    'content-type',
-    'dnt',
-    'origin',
-    'user-agent',
-    'x-csrftoken',
-    'x-requested-with',
-]
 
 MDEDITOR_CONFIGS = {
     "default": {
@@ -312,12 +333,12 @@ LOGGING = {
         'django': {
             'handlers': ['console', 'file'],
             'level': 'INFO',
-            'propagate': True,
+            'propagate': False,
         },
         'comments': {
             'handlers': ['console', 'file'],
             'level': 'INFO',
-            'propagate': True,
+            'propagate': False,
         },
     },
     'root': {

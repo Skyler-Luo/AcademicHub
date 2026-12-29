@@ -85,7 +85,7 @@ class Article(models.Model):
         always_update=False,
         verbose_name="URL别名"
     )
-    summary = models.CharField(max_length=110, blank=True, verbose_name="摘要")
+    summary = models.CharField(max_length=200, blank=True, verbose_name="摘要")
     body = MarkdownxField(verbose_name="正文")
     status = models.CharField(
         max_length=10, choices=STATUS_CHOICES, default='draft', verbose_name="状态"
@@ -129,6 +129,16 @@ class Article(models.Model):
         self.word_count = self.calculate_word_count()
 
         super().save(*args, **kwargs)
+
+    @classmethod
+    def visible_to(cls, user):
+        """已发布文章公开，草稿仅作者和超级管理员可见。"""
+        if user.is_superuser:
+            return cls.objects.all()
+        visible = models.Q(status='published')
+        if user.is_authenticated:
+            visible |= models.Q(author=user)
+        return cls.objects.filter(visible)
 
     def is_published(self):
         """判断文章是否已发布"""

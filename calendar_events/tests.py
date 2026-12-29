@@ -1,10 +1,12 @@
 """日程事件测试套件"""
 from datetime import datetime, timedelta
 from django.urls import reverse
+from django.core import mail
 from django.core.management import call_command
+from django.test import override_settings
 from django.contrib.auth import get_user_model
 from django.utils import timezone
-from rest_framework.test import APITestCase
+from rest_framework.test import APIClient, APITestCase
 from rest_framework import status
 from rest_framework_simplejwt.tokens import RefreshToken
 from hypothesis import given, strategies as st, settings, assume
@@ -80,6 +82,73 @@ class EventTests(APITestCase):
         response = self.client.post(url, data, format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(Event.objects.count(), 2)
+        self.assertEqual(response.data['event_type']['id'], self.seminar_type.id)
+        self.assertEqual(response.data['creator']['id'], self.admin_user.id)
+
+    def test_calendar_overlap_includes_ongoing_events(self):
+        day = timezone.localdate()
+        self.event.start_time = timezone.now() - timedelta(days=2)
+        self.event.end_time = timezone.now() + timedelta(days=1)
+        self.event.save()
+        params = {'start_date': day, 'end_date': day}
+        url = reverse('event-list')
+        self.assertEqual(self.client.get(url, params).data['count'], 0)
+        self.assertEqual(self.client.get(url, {**params, 'overlap': 'true'}).data['count'], 1)
+
+    def test_role_admin_can_reactivate_types_hidden_from_regular_users(self):
+        url = reverse('event-type-detail', args=[self.meeting_type.pk])
+        self.assertFalse(self.admin_user.is_staff)
+        self.assertEqual(self.client.patch(url, {'is_active': False}, format='json').status_code, 200)
+        regular = APIClient()
+        regular.force_authenticate(self.normal_user)
+        self.assertEqual(regular.get(url).status_code, 404)
+        types = self.client.get(reverse('event-type-list')).data
+        self.assertIn(self.meeting_type.pk, [item['id'] for item in types])
+        self.assertEqual(self.client.patch(url, {'is_active': True}, format='json').status_code, 200)
+        self.assertEqual(regular.get(url).status_code, 200)
+
+    def test_inactive_event_type_can_be_kept_but_not_newly_assigned(self):
+        EventType.objects.filter(pk=self.meeting_type.pk).update(is_active=False)
+        payload = {'event_type_id': self.meeting_type.pk}
+        detail = reverse('event-detail', args=[self.event.pk])
+        self.assertEqual(self.client.patch(detail, payload, format='json').status_code, 200)
+        response = self.client.post(reverse('event-list'), {
+            **payload, 'title': '新日程', 'start_time': self.event.start_time.isoformat(),
+        }, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('event_type_id', response.data)
+
+    def test_event_type_can_be_cleared_and_invalid_values_are_rejected(self):
+        url = reverse('event-detail', args=[self.event.pk])
+        for changes in ({'event_type_id': 999999},
+                        {'start_time': (self.event.end_time + timedelta(hours=1)).isoformat()},
+                        {'end_time': (self.event.start_time - timedelta(hours=1)).isoformat()}):
+            with self.subTest(changes=changes):
+                self.assertEqual(self.client.patch(url, changes, format='json').status_code, 400)
+        response = self.client.patch(url, {'event_type_id': None}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.event.refresh_from_db()
+        self.assertIsNone(self.event.event_type_id)
+
+    def test_invalid_date_filters(self):
+        for params in ({'start_date': '2026-02-30'},
+                       {'start_date': '2026-03-01', 'end_date': '2026-02-28'}):
+            self.assertEqual(self.client.get(reverse('event-list'), params).status_code, 400)
+
+    def test_rescheduling_reenables_reminder(self):
+        self.event.upcoming_notified_at = timezone.now()
+        self.event.save()
+        url = reverse('event-detail', args=[self.event.pk])
+        response = self.client.patch(url, {
+            'start_time': (timezone.now() + timedelta(minutes=15)).isoformat()
+        }, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.event.refresh_from_db()
+        self.assertTrue(self.event.notify_on_create_sent)
+        self.assertIsNone(self.event.upcoming_notified_at)
+        call_command('send_event_reminders')
+        self.event.refresh_from_db()
+        self.assertIsNotNone(self.event.upcoming_notified_at)
 
     def test_get_event_list(self):
         """测试获取事件列表"""
@@ -215,6 +284,19 @@ class EventNotificationTests(APITestCase):
                 notification_type='system'
             ).exists()
         )
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+    def test_email_reminder_sent_once_to_each_active_recipient_after_commit(self):
+        CustomUser.objects.create(username='inactive', is_active=False, email='off@example.com')
+        CustomUser.objects.create(username='noemail')
+        Event.objects.create(title='Seminar', creator=self.admin_user,
+                             start_time=timezone.now() + timedelta(minutes=10))
+        with self.captureOnCommitCallbacks(execute=True):
+            call_command('send_event_reminders')
+            call_command('send_event_reminders')
+            self.assertFalse(mail.outbox)
+        self.assertCountEqual([m.to for m in mail.outbox], [[self.admin_user.email], [self.normal_user.email]])
+        self.assertTrue(all('Seminar' in m.body for m in mail.outbox))
 
     def test_event_reminder_command_sends_notification(self):
         Notification.objects.all().delete()

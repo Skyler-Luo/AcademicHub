@@ -2,53 +2,39 @@
   <div id="app">
     <app-header />
     <main class="main-content">
-      <router-view />
+      <router-view :key="contentPages.includes($route.name) ? $route.path + $i18n.locale : $route.path" />
     </main>
-    <app-footer />
 
     <!-- 浮动按钮组 -->
     <div class="floating-buttons-wrapper">
-      <back-to-top :visibility-height="100" :animation-time="500" bg-color="#1a56db" />
-      <back-to-home :visibility-height="0" :only-non-home="true" home-path="/" bg-color="#4f46e5" />
+      <back-to-top :aria-label="$t('common.backToTop')" :visibility-height="100" :animation-time="500" bg-color="#1a56db" />
+      <back-to-home :aria-label="$t('nav.home')" :visibility-height="0" :only-non-home="true" home-path="/" bg-color="#4f46e5" />
     </div>
+
+    <app-footer />
 
     <!-- 实时通知弹窗 -->
     <transition name="notification-toast">
-      <div 
-        v-if="showNotificationToast" 
-        class="notification-toast"
-        @click="handleToastClick"
-      >
-        <div class="toast-icon">
-          <el-icon :size="20"><Bell /></el-icon>
-        </div>
-        <div class="toast-content">
-          <span class="toast-title">{{ t('notifications.newNotification') }}</span>
-          <p class="toast-message">{{ latestNotification?.message }}</p>
-        </div>
-        <el-button class="toast-close" link @click.stop="closeToast">
-          <el-icon><Close /></el-icon>
-        </el-button>
-      </div>
+      <NotificationToast v-if="showNotificationToast" :message="latestNotification?.message || latestNotification?.content"
+                         @open="handleToastClick" @close="closeToast" />
     </transition>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
+import { ref, onMounted, onUnmounted, watch, computed, defineAsyncComponent } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { useI18n } from 'vue-i18n'
-import { Bell, Close } from '@element-plus/icons-vue'
-import AppHeader from '@/components/layout/AppHeader.vue'
-import AppFooter from '@/components/layout/AppFooter.vue'
-import BackToTop from '@/components/BackToTop.vue'
-import BackToHome from '@/components/BackToHome.vue'
-// FloatingButtons 组件暂时不使用，直接用内联样式
 import websocketService from '@/services/websocket'
+import { openNotification } from '@/utils/notificationNavigation'
 import { useAuthStore } from '@/store/auth'
-import '@/assets/styles/global.scss'
 
-const { t } = useI18n()
+const AppHeader = defineAsyncComponent(() => import(/* webpackChunkName: "layout" */ '@/components/layout/AppHeader.vue'))
+const AppFooter = defineAsyncComponent(() => import(/* webpackChunkName: "layout" */ '@/components/layout/AppFooter.vue'))
+const BackToTop = defineAsyncComponent(() => import(/* webpackChunkName: "layout" */ '@/components/BackToTop.vue'))
+const BackToHome = defineAsyncComponent(() => import(/* webpackChunkName: "layout" */ '@/components/BackToHome.vue'))
+const NotificationToast = defineAsyncComponent(() => import('@/components/internal/NotificationToast.vue'))
+
+const contentPages = ['home', 'about', 'team', 'research', 'news']
 const router = useRouter()
 const route = useRoute()
 const authStore = useAuthStore()
@@ -86,90 +72,37 @@ const closeToast = () => {
   }
 }
 
-// 点击弹窗跳转
+// 关闭仅收起弹窗，主动打开才标记已读。
 const handleToastClick = () => {
+  const notification = latestNotification.value
   closeToast()
-  
-  if (latestNotification.value) {
-    const notification = latestNotification.value
-    if (notification.related_article) {
-      router.push(`/community/articles/${notification.related_article}`)
-    } else {
-      router.push('/community/notifications')
-    }
-  }
+  return openNotification(router, notification)
 }
 
-// WebSocket 连接管理
-const initWebSocket = () => {
-  // 检查是否已经连接
-  if (websocketService.isConnected()) {
-    return
-  }
-
-  if (authStore.isAuthenticated && authStore.token && isInternalCommunity.value) {
-    websocketService.connect()
-  }
-}
-
-const disconnectWebSocket = () => {
-  websocketService.stopReconnecting() // 先停止重连
-  websocketService.disconnect()
-}
-
-// 监听认证状态变化
+// 登录令牌变化或离开社区时关闭旧连接，防止跨会话接收通知。
 watch(
-  () => [authStore.isAuthenticated, authStore.token],
-  ([isAuthenticated, token], [prevAuth, prevToken]) => {
-    // 只有在认证状态真正改变时才处理
-    if (isAuthenticated !== prevAuth || (!!token) !== (!!prevToken)) {
-      if (isAuthenticated && token && isInternalCommunity.value) {
-        initWebSocket()
-      } else {
-        disconnectWebSocket()
-      }
-    }
-  }
-)
-
-// 监听路由变化
-watch(
-  () => route.path,
-  (newPath, oldPath) => {
-    const isInternal = newPath.startsWith('/community')
-    const wasInternal = oldPath?.startsWith('/community')
-
-    // 只有在内部/外部状态真正改变时才处理
-    if (isInternal !== wasInternal) {
-      if (isInternal && authStore.isAuthenticated && authStore.token) {
-        initWebSocket()
-      } else if (!isInternal) {
-        disconnectWebSocket()
-      }
-    }
-  }
+  () => isInternalCommunity.value && authStore.isAuthenticated && authStore.token,
+  token => {
+    websocketService.disconnect()
+    closeToast()
+    latestNotification.value = null
+    if (token) websocketService.connect()
+  },
+  { immediate: true }
 )
 
 onMounted(async () => {
-  // 监听新通知事件
   window.addEventListener('new-notification', handleNewNotification)
-
-  // 等待认证状态检查完成
-  try {
-    const isAuthenticated = await authStore.checkAuth()
-    // 如果认证成功且在内部社区页面，初始化 WebSocket
-    if (isAuthenticated && authStore.token && isInternalCommunity.value) {
-      // 延迟一点时间确保所有状态都已更新
-      setTimeout(() => {
-        initWebSocket()
-      }, 100)
-    }
-  } catch (error) {}
+  // 受保护路由和登录页由导航守卫验证，公开页面在渲染后恢复会话。
+  await router.isReady()
+  if (!isInternalCommunity.value && !['login', 'register'].includes(route.name) && !authStore.isAuthenticated) {
+    await authStore.checkAuth()
+  }
 })
 
 onUnmounted(() => {
   window.removeEventListener('new-notification', handleNewNotification)
-  disconnectWebSocket()
+  websocketService.disconnect()
   if (toastTimer) {
     clearTimeout(toastTimer)
   }
@@ -188,78 +121,6 @@ onUnmounted(() => {
   padding-top: 70px;
 }
 
-// 通知弹窗样式
-.notification-toast {
-  position: fixed;
-  top: 90px;
-  right: 20px;
-  width: 360px;
-  padding: 16px;
-  background: #fff;
-  border-radius: 12px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  cursor: pointer;
-  z-index: 2000;
-  transition: all 0.3s ease;
-  
-  &:hover {
-    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.2);
-    transform: translateY(-2px);
-  }
-}
-
-.toast-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #1e3a8a, #3b82f6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  
-  .el-icon {
-    color: #fff;
-  }
-}
-
-.toast-content {
-  flex: 1;
-  min-width: 0;
-}
-
-.toast-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: #333;
-  display: block;
-  margin-bottom: 4px;
-}
-
-.toast-message {
-  margin: 0;
-  font-size: 13px;
-  color: #666;
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.toast-close {
-  flex-shrink: 0;
-  color: #999;
-  
-  &:hover {
-    color: #333;
-  }
-}
-
 // 弹窗动画
 .notification-toast-enter-active,
 .notification-toast-leave-active {
@@ -276,21 +137,12 @@ onUnmounted(() => {
   transform: translateX(100%);
 }
 
-// 响应式
-@media (max-width: 480px) {
-  .notification-toast {
-    width: calc(100% - 40px);
-    right: 20px;
-    left: 20px;
-  }
-}
-
-// 悬浮按钮容器
+// 层级低于弹窗。小屏上在页脚前保留独立的操作区，不遮挡分页与表单。
 .floating-buttons-wrapper {
-  position: fixed !important;
-  right: 30px !important;
-  bottom: 100px !important;
-  z-index: 99999 !important;
+  position: fixed;
+  right: 30px;
+  bottom: 100px;
+  z-index: 900;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -299,8 +151,11 @@ onUnmounted(() => {
 
 @media (max-width: 768px) {
   .floating-buttons-wrapper {
-    right: 20px !important;
-    bottom: 80px !important;
+    position: relative;
+    inset: auto;
+    flex-direction: row;
+    justify-content: flex-end;
+    padding: 0 20px 20px;
   }
 }
 </style>

@@ -58,7 +58,7 @@
 
         <!-- 选中日期的事件列表 -->
         <div v-if="selectedDate && selectedEvents.length > 0" class="selected-day-events">
-          <h3>{{ formatSelectedDate }} 的事件</h3>
+          <h3>{{ t('community.sections.calendar.dayEvents', { date: formatSelectedDate }) }}</h3>
           <div class="event-list">
             <div v-for="event in selectedEvents" :key="event.id" class="event-item"
               :style="{ borderLeftColor: getEventTypeColor(event.event_type) }" @click="openViewModal(event)">
@@ -86,8 +86,8 @@
 
     <!-- 事件弹窗 -->
     <EventModal v-model="showEventModal" :event="currentEvent" :initial-mode="modalMode" :initial-date="selectedDate"
-      :is-admin="isAdmin" :event-type-list="eventTypeList" @created="handleEventCreated" @updated="handleEventUpdated"
-      @deleted="handleEventDeleted" />
+      :is-admin="isAdmin" :event-type-list="eventTypeList" @created="loadEvents" @updated="loadEvents"
+      @deleted="loadEvents" />
 
     <!-- 事件类型管理抽屉 -->
     <el-drawer v-model="showTypeManager" :title="t('calendar.eventTypes.title')" direction="rtl" size="400px">
@@ -104,10 +104,10 @@ import { ElMessage } from 'element-plus'
 import CalendarGrid from '@/components/internal/CalendarGrid.vue'
 import EventModal from '@/components/internal/EventModal.vue'
 import EventTypeManager from '@/components/internal/EventTypeManager.vue'
-import { getMonthEvents, getEventTypes } from '@/services/calendar'
+import { getMonthEvents, getEventTypes, eventsOnDate } from '@/services/calendar'
 import { useAuthStore } from '@/store/auth'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const authStore = useAuthStore()
 
 // 当前日期
@@ -119,7 +119,8 @@ const currentMonth = ref(today.getMonth() + 1)
 const loading = ref(false)
 const events = ref([])
 const selectedDate = ref(null)
-const selectedEvents = ref([])
+const selectedEvents = computed(() => selectedDate.value ? eventsOnDate(events.value, selectedDate.value) : [])
+let eventsRequest = 0
 const eventTypeList = ref([])
 const showTypeManager = ref(false)
 
@@ -137,13 +138,13 @@ const isAdmin = computed(() => {
 // 当前月份标签
 const currentMonthLabel = computed(() => {
   const date = new Date(currentYear.value, currentMonth.value - 1)
-  return date.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long' })
+  return date.toLocaleDateString(locale.value, { year: 'numeric', month: 'long' })
 })
 
 // 格式化选中日期
 const formatSelectedDate = computed(() => {
   if (!selectedDate.value) return ''
-  return selectedDate.value.toLocaleDateString('zh-CN', {
+  return selectedDate.value.toLocaleDateString(locale.value, {
     year: 'numeric',
     month: 'long',
     day: 'numeric'
@@ -161,15 +162,16 @@ async function loadEventTypes() {
 
 // 加载事件数据
 async function loadEvents() {
+  const request = ++eventsRequest
   loading.value = true
+  events.value = []
   try {
     const response = await getMonthEvents(currentYear.value, currentMonth.value)
-    events.value = response.results || []
+    if (request === eventsRequest) events.value = response.results || []
   } catch (error) {
-    ElMessage.error('加载事件失败')
-    events.value = []
+    if (request === eventsRequest) ElMessage.error(t('community.sections.calendar.loadFailed'))
   } finally {
-    loading.value = false
+    if (request === eventsRequest) loading.value = false
   }
 }
 
@@ -199,42 +201,20 @@ function goToToday() {
   currentYear.value = today.getFullYear()
   currentMonth.value = today.getMonth() + 1
   selectedDate.value = today
-  updateSelectedEvents()
 }
 
-// 处理日期点击
-function handleDayClick({ date, events: dayEvents }) {
+// 点击相邻月份的日期时，同时切换月历并载入该月日程。
+function handleDayClick({ date }) {
   selectedDate.value = date
-  selectedEvents.value = dayEvents
-}
-
-// 更新选中日期的事件
-function updateSelectedEvents() {
-  if (!selectedDate.value) {
-    selectedEvents.value = []
-    return
-  }
-
-  const dateStr = formatDateStr(selectedDate.value)
-  selectedEvents.value = events.value.filter(event => {
-    const eventDate = new Date(event.start_time)
-    return formatDateStr(eventDate) === dateStr
-  })
-}
-
-// 格式化日期为 YYYY-MM-DD
-function formatDateStr(date) {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
+  currentYear.value = date.getFullYear()
+  currentMonth.value = date.getMonth() + 1
 }
 
 // 格式化时间
 function formatTime(dateStr) {
   if (!dateStr) return ''
   const date = new Date(dateStr)
-  return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  return date.toLocaleTimeString(locale.value, { hour: '2-digit', minute: '2-digit' })
 }
 
 // 获取事件类型标签
@@ -267,35 +247,16 @@ function openViewModal(event) {
   showEventModal.value = true
 }
 
-// 事件创建成功
-function handleEventCreated(newEvent) {
-  events.value.push(newEvent)
-  updateSelectedEvents()
-}
-
-// 事件更新成功
-function handleEventUpdated(updatedEvent) {
-  const index = events.value.findIndex(e => e.id === updatedEvent.id)
-  if (index !== -1) {
-    events.value[index] = updatedEvent
-  }
-  updateSelectedEvents()
-}
-
-// 事件删除成功
-function handleEventDeleted(eventId) {
-  events.value = events.value.filter(e => e.id !== eventId)
-  updateSelectedEvents()
-}
-
-// 监听月份变化
-watch([currentYear, currentMonth], () => {
+// 监听月份变化，保留“今天”和相邻月日期点击所选的目标日期。
+watch([currentYear, currentMonth], ([year, month]) => {
+  const date = selectedDate.value
+  if (date && (date.getFullYear() !== year || date.getMonth() + 1 !== month)) selectedDate.value = null
   loadEvents()
 })
 
-// 事件类型更新后刷新
 function handleEventTypesUpdated() {
   loadEventTypes()
+  loadEvents()
 }
 
 // 初始化

@@ -1,13 +1,14 @@
 from django_filters.rest_framework import DjangoFilterBackend
-from rest_framework import viewsets, filters, status
+from rest_framework import serializers, viewsets, filters, status
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.parsers import MultiPartParser, FormParser
-from django.db.models import Count, Avg, Exists, OuterRef
+from django.db.models import Count, Avg, Exists, OuterRef, Prefetch, Subquery
 from django.db.models.functions import TruncMonth, TruncYear
 from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
 import os
 
 from articles.models import Article, Category, Tag, CoverImage, ArticleLike, ArticleFavorite
@@ -22,6 +23,17 @@ from articles.serializers import (
 from articles.permissions import IsAdminUserOrReadOnly, IsAuthorOrAdminOrReadOnly
 
 
+def validate_image_upload(file):
+    if not file:
+        raise ValidationError({'detail': '请上传图片文件'})
+    if file.size > 5 * 1024 * 1024:
+        raise ValidationError({'detail': '图片大小不能超过 5MB'})
+    try:
+        serializers.ImageField().run_validation(file)
+    except (ValidationError, DjangoValidationError):
+        raise ValidationError({'detail': '请上传有效的图片文件'})
+
+
 class CoverImageViewSet(viewsets.ModelViewSet):
     """封面图视图集"""
     queryset = CoverImage.objects.all()
@@ -33,17 +45,8 @@ class CoverImageViewSet(viewsets.ModelViewSet):
         """上传封面图"""
         file = request.FILES.get('content') or request.FILES.get('file')
         
-        if not file:
-            raise ValidationError({'detail': '请上传图片文件'})
-        
-        # 验证文件类型
-        if not file.content_type.startswith('image/'):
-            raise ValidationError({'detail': '只能上传图片文件'})
-        
-        # 验证文件大小（5MB）
-        if file.size > 5 * 1024 * 1024:
-            raise ValidationError({'detail': '图片大小不能超过 5MB'})
-        
+        validate_image_upload(file)
+
         # 创建封面图对象
         cover_image = CoverImage.objects.create(content=file)
         serializer = self.get_serializer(cover_image)
@@ -71,6 +74,13 @@ class CategoryViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAdminUserOrReadOnly]
     pagination_class = None
 
+    def get_queryset(self):
+        if self.action == 'list':
+            return super().get_queryset()
+        return super().get_queryset().prefetch_related(
+            Prefetch('articles', queryset=Article.visible_to(self.request.user))
+        )
+
     def get_serializer_class(self):
         if self.action == 'list':
             return CategorySerializer
@@ -86,7 +96,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
         """根据不同操作返回不同权限"""
         if self.action in ['like', 'favorite', 'my', 'favorites']:
             return [IsAuthenticated()]
-        elif self.action in ['create', 'update', 'partial_update', 'destroy']:
+        elif self.action in ['create', 'update', 'partial_update', 'update_info', 'destroy']:
             return [IsAuthorOrAdminOrReadOnly()]
         return [IsAuthenticatedOrReadOnly()]
 
@@ -94,7 +104,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action == 'list':
             return ArticleSerializer
-        elif self.action in ['create', 'update', 'partial_update']:
+        elif self.action in ['create', 'update', 'partial_update', 'update_info']:
             # 创建和更新使用 ArticleSerializer（允许写入body）
             return ArticleSerializer
         else:
@@ -124,13 +134,28 @@ class ArticleViewSet(viewsets.ModelViewSet):
     # 过滤、搜索和排序功能
     filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_fields = ['category', 'author', 'status', 'created_at', 'published_at']
-    search_fields = ['title', 'body', 'meta_keywords', 'meta_description']
+    search_fields = ['title', 'summary', 'body', 'meta_keywords', 'meta_description']
     ordering_fields = ['created_at', 'published_at', 'view_count', 'like_count']
-    ordering = ['-created_at']
+    ordering = ['-created_at', '-pk']
+
+    def with_list_data(self, queryset):
+        """批量查询列表需要的计数和当前用户的交互状态。"""
+        queryset = queryset.annotate(
+            list_comments=Count('comments', distinct=True),
+            list_favorites=Count('favorites', distinct=True),
+        )
+        if self.request.user.is_authenticated:
+            queryset = queryset.annotate(
+                user_liked=Exists(ArticleLike.objects.filter(user=self.request.user, article=OuterRef('pk'))),
+                user_favorited=Exists(ArticleFavorite.objects.filter(user=self.request.user, article=OuterRef('pk'))),
+            )
+        return queryset
 
     def get_queryset(self):
         """自定义查询集，支持多标签过滤"""
-        queryset = super().get_queryset()
+        queryset = Article.visible_to(self.request.user).select_related(
+            'author', 'category', 'cover_image'
+        ).prefetch_related('tags')
         
         # 支持通过逗号分隔的标签ID列表过滤
         tags_param = self.request.query_params.get('tags')
@@ -144,6 +169,8 @@ class ArticleViewSet(viewsets.ModelViewSet):
             except (ValueError, TypeError):
                 pass  # 忽略无效的标签ID
         
+        if self.action in ('list', 'my', 'favorites'):
+            queryset = self.with_list_data(queryset)
         return queryset
 
     @action(detail=True, methods=['get'])
@@ -210,7 +237,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
                 'message': '点赞成功'
             })
 
-    @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])
+    @action(detail=True, methods=['post', 'delete'], permission_classes=[IsAuthenticated])
     def favorite(self, request, pk=None):
         """收藏/取消收藏文章
         
@@ -220,6 +247,11 @@ class ArticleViewSet(viewsets.ModelViewSet):
         article = self.get_object()
         user = request.user
         
+        if request.method == 'DELETE':
+            # 收藏列表只执行移除，重试或其他窗口已移除时也不会重新创建收藏。
+            ArticleFavorite.objects.filter(user=user, article=article).delete()
+            return Response({'favorited': False, 'message': '已取消收藏'})
+
         favorite, created = ArticleFavorite.objects.get_or_create(user=user, article=article)
         
         if not created:
@@ -252,7 +284,7 @@ class ArticleViewSet(viewsets.ModelViewSet):
         
         支持按状态筛选 (status=draft/published)
         """
-        queryset = Article.objects.filter(author=request.user)
+        queryset = self.get_queryset().filter(author=request.user).order_by('-created_at', '-pk')
         
         # 支持状态筛选
         status_filter = request.query_params.get('status')
@@ -271,13 +303,12 @@ class ArticleViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['get'], permission_classes=[IsAuthenticated])
     def favorites(self, request):
         """获取当前用户收藏的文章列表"""
-        # 获取用户收藏的文章ID
-        favorite_article_ids = ArticleFavorite.objects.filter(
-            user=request.user
-        ).values_list('article_id', flat=True)
-        
-        queryset = Article.objects.filter(id__in=favorite_article_ids)
-        
+        # 按本人收藏时间倒序，同一时间按文章编号稳定分页。
+        saved = ArticleFavorite.objects.filter(user=request.user, article_id=OuterRef('pk'))
+        queryset = self.get_queryset().filter(user_favorited=True).annotate(
+            saved_at=Subquery(saved.values('created_at')[:1])
+        ).order_by('-saved_at', '-pk')
+
         # 分页
         page = self.paginate_queryset(queryset)
         if page is not None:
@@ -297,17 +328,8 @@ class ArticleViewSet(viewsets.ModelViewSet):
         """
         file = request.FILES.get('image')
         
-        if not file:
-            raise ValidationError({'detail': '请上传图片文件'})
-        
-        # 验证文件类型
-        if not file.content_type.startswith('image/'):
-            raise ValidationError({'detail': '只能上传图片文件'})
-        
-        # 验证文件大小（10MB）
-        if file.size > 10 * 1024 * 1024:
-            raise ValidationError({'detail': '图片大小不能超过 10MB'})
-        
+        validate_image_upload(file)
+
         # 使用 markdownx 的上传路径
         from django.core.files.storage import default_storage
         import uuid

@@ -61,28 +61,34 @@
                         <el-form-item prop="username" class="form-item">
                             <label class="input-label">{{ $t('register.username') }}</label>
                             <el-input v-model="registerForm.username"
-                                :placeholder="$t('register.usernamePlaceholder') || '请输入用户名'" prefix-icon="User"
-                                size="large" autocomplete="username" class="custom-input" @keyup.enter="handleRegister" />
+                                :placeholder="$t('register.usernamePlaceholder') || '请输入用户名'" :prefix-icon="User"
+                                size="large" autocomplete="username" class="custom-input" />
+                        </el-form-item>
+
+                        <el-form-item prop="email" class="form-item">
+                            <label class="input-label">{{ t('recovery.optionalEmail') }}</label>
+                            <el-input v-model.trim="registerForm.email" :placeholder="t('profile.form.emailPlaceholder')"
+                                :prefix-icon="Message" size="large" autocomplete="email" class="custom-input" />
                         </el-form-item>
 
                         <el-form-item prop="password" class="form-item">
                             <label class="input-label">{{ $t('register.password') }}</label>
                             <el-input v-model="registerForm.password"
-                                :placeholder="$t('register.passwordPlaceholder') || '请输入密码'" prefix-icon="Lock"
+                                :placeholder="$t('register.passwordPlaceholder') || '请输入密码'" :prefix-icon="Lock"
                                 type="password" size="large" show-password autocomplete="new-password"
-                                class="custom-input" @keyup.enter="handleRegister" />
+                                class="custom-input" />
                         </el-form-item>
 
                         <el-form-item prop="confirmPassword" class="form-item">
                             <label class="input-label">{{ $t('register.confirmPassword') }}</label>
                             <el-input v-model="registerForm.confirmPassword"
-                                :placeholder="$t('register.confirmPasswordPlaceholder') || '请再次输入密码'" prefix-icon="Lock"
+                                :placeholder="$t('register.confirmPasswordPlaceholder') || '请再次输入密码'" :prefix-icon="Lock"
                                 type="password" size="large" show-password autocomplete="new-password"
-                                class="custom-input" @keyup.enter="handleRegister" />
+                                class="custom-input" />
                         </el-form-item>
 
                         <el-form-item class="submit-item">
-                            <el-button type="primary" :loading="submitting" class="login-btn" @click="handleRegister" native-type="submit">
+                            <el-button type="primary" :loading="submitting" class="login-btn" native-type="submit">
                                 {{ $t('register.signUp') }}
                             </el-button>
                         </el-form-item>
@@ -108,6 +114,7 @@ import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
+import { Lock, User, Message } from '@element-plus/icons-vue'
 import { registerUser } from '@/services/user'
 
 const router = useRouter()
@@ -117,6 +124,7 @@ const submitting = ref(false)
 
 const registerForm = reactive({
     username: '',
+    email: '',
     password: '',
     confirmPassword: ''
 })
@@ -154,6 +162,7 @@ const rules = reactive({
         { required: true, message: '请输入用户名', trigger: 'blur' },
         { min: 3, max: 20, message: '用户名长度应为3-20个字符', trigger: 'blur' }
     ],
+    email: [{ type: 'email', message: t('profile.form.emailInvalid'), trigger: 'blur' }],
     password: [
         { validator: validatePassword, trigger: 'blur' }
     ],
@@ -167,11 +176,12 @@ const handleRegister = async () => {
     if (!formRef.value || submitting.value) return
 
     await formRef.value.validate(async (valid) => {
-        if (valid) {
+        if (valid && !submitting.value) {
             submitting.value = true
             try {
                 await registerUser({
                     username: registerForm.username,
+                    email: registerForm.email,
                     password: registerForm.password
                 })
                 ElMessage.success(t('register.success') || '注册成功，请登录')

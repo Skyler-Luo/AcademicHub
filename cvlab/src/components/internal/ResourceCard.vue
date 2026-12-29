@@ -113,13 +113,9 @@ const fileExtension = computed(() => {
   return name.substring(lastDot + 1).toUpperCase()
 })
 
-// 文件大小（如果后端提供）
 const fileSize = computed(() => {
-  // 这里假设后端可能会提供文件大小，如果没有则不显示
-  if (props.document.file_size) {
-    return formatFileSize(props.document.file_size)
-  }
-  return null
+  const size = props.document.file_size
+  return size == null ? null : formatFileSize(size)
 })
 
 // 预览背景色（使用更明显的渐变）

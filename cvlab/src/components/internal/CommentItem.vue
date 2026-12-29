@@ -33,10 +33,12 @@
 
                 <!-- 操作栏 -->
                 <div class="comment-actions">
-                    <span class="action-item" :class="{ 'is-liked': comment.is_liked }" @click="handleLike">
+                    <button type="button" class="action-item" :class="{ 'is-liked': comment.is_liked }"
+                        :aria-label="comment.is_liked ? '取消点赞' : '点赞'" :aria-pressed="!!comment.is_liked"
+                        :disabled="comment.likePending" @click="handleLike">
                         <HandThumbUpIcon class="hero-icon" />
                         {{ comment.like_count || 0 }}
-                    </span>
+                    </button>
                     <span class="action-item" @click="toggleReply">
                         <el-icon>
                             <ChatDotRound />
@@ -71,6 +73,7 @@
 
 <script setup>
 import { ref, computed } from 'vue'
+import 'element-plus/es/components/message-box/style/css'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ChatDotRound, Delete } from '@element-plus/icons-vue'
 import { HandThumbUpIcon } from '@heroicons/vue/24/outline'
@@ -182,6 +185,7 @@ const handleLike = () => {
 
 // 切换回复输入框
 const toggleReply = () => {
+    if (replyLoading.value) return
     showReplyInput.value = !showReplyInput.value
     if (!showReplyInput.value) {
         replyContent.value = ''
@@ -195,23 +199,14 @@ const cancelReply = () => {
 }
 
 // 提交回复
-const submitReply = async () => {
-    if (!replyContent.value.trim()) {
-        ElMessage.warning('请输入回复内容')
-        return
-    }
-
+const submitReply = () => {
+    if (replyLoading.value || !replyContent.value.trim()) return
     replyLoading.value = true
-    try {
-        // 直接传递原始内容，让父组件处理 mention
-        emit('reply', props.comment, replyContent.value.trim())
-        replyContent.value = ''
-        showReplyInput.value = false
-    } finally {
+    emit('reply', props.comment, replyContent.value.trim(), success => {
         replyLoading.value = false
-    }
+        if (success) cancelReply()
+    })
 }
-
 
 // 删除评论
 const handleDelete = async () => {
@@ -228,10 +223,7 @@ const handleDelete = async () => {
 }
 
 // 处理子评论的回复事件
-const handleChildReply = (comment, content) => {
-    // 将子评论的回复事件向上传递
-    emit('reply', comment, content)
-}
+const handleChildReply = (...args) => emit('reply', ...args)
 </script>
 
 <style lang="scss" scoped>
@@ -325,6 +317,15 @@ const handleChildReply = (comment, content) => {
 .comment-actions {
     display: flex;
     gap: 20px;
+
+    button.action-item {
+        border: 0;
+        padding: 0;
+        background: none;
+        font: inherit;
+
+        &:disabled { cursor: progress; }
+    }
 
     .action-item {
         display: flex;

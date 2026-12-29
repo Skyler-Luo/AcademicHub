@@ -1,3 +1,4 @@
+from django.utils import timezone
 from rest_framework import serializers
 import re
 from .models import (
@@ -24,6 +25,7 @@ class NewsItemPublicSerializer(serializers.ModelSerializer):
         model = NewsItem
         fields = [
             "id",
+            "locale",
             "title",
             "category",
             "date",
@@ -39,7 +41,7 @@ class NewsItemPublicSerializer(serializers.ModelSerializer):
     def get_date(self, obj):
         if not obj.published_at:
             return ""
-        return obj.published_at.date().isoformat()
+        return timezone.localdate(obj.published_at).isoformat()
 
     def get_coverImage(self, obj):
         return obj.cover.url if obj.cover else ""

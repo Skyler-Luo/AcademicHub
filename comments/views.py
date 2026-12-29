@@ -1,23 +1,59 @@
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.utils.urls import remove_query_param
 from rest_framework.permissions import IsAuthenticated
 from django.db import transaction
-from django.db.models import Prefetch
-import logging
+from django.db.models import Prefetch, Q
+from AcademicHub.pagination import StandardPagination
+from articles.models import Article
+from rest_framework import serializers
 
-from comments.models import Comment, CommentImage, CommentLike
-from comments.serializers import CommentSerializer, CommentImageSerializer
+from comments.models import Comment, CommentLike
+from comments.serializers import CommentSerializer
 from comments.permissions import IsOwnerOrAdminOrReadOnly
 
-# 创建日志器
-logger = logging.getLogger(__name__)
+
+
+class CommentPagination(StandardPagination):
+    """通知可直接定位到包含指定评论或其顶级父评论的那一页。"""
+
+    def get_page_number(self, request, paginator):
+        focus = request.query_params.get('focus')
+        article_id = request.query_params.get('article_id') or request.query_params.get('article')
+        if not focus or not article_id or self.page_query_param in request.query_params:
+            return super().get_page_number(request, paginator)
+
+        target = serializers.IntegerField(min_value=1, max_value=2**63 - 1).run_validation(focus)
+        candidates = Comment.objects.filter(
+            article_id=article_id, article__in=Article.visible_to(request.user)
+        )
+        seen = set()
+        while target and target not in seen:
+            seen.add(target)
+            row = candidates.filter(pk=target).values('parent_id', 'created').first()
+            if not row:
+                break
+            if row['parent_id'] is None:
+                newer = Q(created__gt=row['created']) | Q(created=row['created'], pk__gt=target)
+                return paginator.object_list.filter(newer).count() // paginator.per_page + 1
+            target = row['parent_id']
+        return 1
+
+    def get_paginated_response(self, data):
+        response = super().get_paginated_response(data)
+        response.data['page'] = self.page.number
+        for key in ('next', 'previous'):
+            if response.data[key]:
+                response.data[key] = remove_query_param(response.data[key], 'focus')
+        return response
 
 
 class CommentViewSet(viewsets.ModelViewSet):
     """评论视图集"""
     queryset = Comment.objects.all()
     serializer_class = CommentSerializer
+    pagination_class = CommentPagination
     permission_classes = [IsOwnerOrAdminOrReadOnly]
     
     def get_queryset(self):
@@ -38,61 +74,21 @@ class CommentViewSet(viewsets.ModelViewSet):
             .prefetch_related('images')\
             .prefetch_related(Prefetch('children', queryset=children_qs))
 
+        queryset = queryset.filter(article__in=Article.visible_to(self.request.user))
+
         # 同时兼容 article_id 和 article 两种查询参数
         article_id = self.request.query_params.get('article_id') or self.request.query_params.get('article')
         if article_id is not None:
+            article_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1).run_validation(article_id)
             queryset = queryset.filter(article_id=article_id)
 
         # 列表接口仅返回顶层评论，由 Meta.ordering 控制倒序
         if getattr(self, 'action', None) == 'list':
-            queryset = queryset.filter(parent__isnull=True)
+            queryset = queryset.filter(parent__isnull=True).order_by('-created', '-pk')
 
         return queryset
-
-        return queryset
-
-
-    def create(self, request, *args, **kwargs):
-        """重写创建方法，添加图片处理逻辑和详细日志"""
-        logger.info(f"接收到评论创建请求")
-        logger.info(f"请求数据键: {request.data.keys()}")
-        
-        # 检查上传的图片数据
-        uploaded_images = request.data.get('uploaded_images', [])
-        if uploaded_images:
-            logger.info(f"请求包含 {len(uploaded_images)} 张图片")
-            for i, img_data in enumerate(uploaded_images):
-                sample = img_data[:100] + "..." if len(img_data) > 100 else img_data
-                logger.info(f"图片 {i+1} 数据样本: {sample}")
-        else:
-            logger.info("请求不包含图片")
-        
-        # 调用父类的创建方法
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        self.perform_create(serializer)
-        
-        # 获取创建的评论实例并重新序列化以包含图片信息
-        instance = serializer.instance
-        instance.refresh_from_db()
-        
-        logger.info(f"评论创建成功，ID: {instance.id}")
-        logger.info(f"评论关联的图片数量: {instance.images.count()}")
-        
-        # 重新序列化以确保包含所有关联数据
-        response_serializer = self.get_serializer(instance)
-        response_data = response_serializer.data
-        
-        logger.info(f"返回数据中的图片数量: {len(response_data.get('images', []))}")
-        if response_data.get('images'):
-            logger.info(f"图片数据: {response_data['images']}")
-        
-        headers = self.get_success_headers(response_data)
-        return Response(response_data, status=status.HTTP_201_CREATED, headers=headers)
 
     def perform_create(self, serializer):
-        """执行创建，设置评论作者"""
-        logger.info(f"保存评论, 作者: {self.request.user.username}")
         serializer.save(author=self.request.user)
 
     @action(detail=True, methods=['post'], permission_classes=[IsAuthenticated])

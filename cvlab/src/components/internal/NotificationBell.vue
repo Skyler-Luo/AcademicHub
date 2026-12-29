@@ -71,16 +71,19 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Bell, BellFilled, Loading, ChatDotRound, Star, Document, Warning } from '@element-plus/icons-vue'
-import { getNotifications, getUnreadCount, markAsRead, markAllAsRead } from '@/services/notifications'
+import { getNotifications, getUnreadCount, markAllAsRead } from '@/services/notifications'
+import { openNotification } from '@/utils/notificationNavigation'
 import websocketService from '@/services/websocket'
+import { useAuthStore } from '@/store/auth'
 
 const { t } = useI18n()
 const router = useRouter()
+const authStore = useAuthStore()
 
 // 状态
 const dropdownVisible = ref(false)
@@ -155,52 +158,34 @@ const closeDropdown = () => {
 }
 
 // 获取通知列表
+let listRequest = 0
 const fetchNotifications = async () => {
+  const request = ++listRequest
   loading.value = true
   try {
     const response = await getNotifications({ page: 1, pageSize: 10 })
-    notifications.value = response.results || []
+    if (request === listRequest) notifications.value = response.results || []
   } catch (error) {
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
 // 获取未读数量
+let countRequest = 0
 const fetchUnreadCount = async () => {
+  const request = ++countRequest
   try {
     const response = await getUnreadCount()
-    unreadCount.value = response.count || 0
+    if (request === countRequest) unreadCount.value = response.count || 0
   } catch (error) {
   }
 }
 
 // 处理通知点击
-const handleNotificationClick = async (notification) => {
+const handleNotificationClick = (notification) => {
   closeDropdown()
-
-  if (!notification.is_read) {
-    try {
-      await markAsRead(notification.id)
-      notification.is_read = true
-      unreadCount.value = Math.max(0, unreadCount.value - 1)
-      window.dispatchEvent(new CustomEvent('notification-read'))
-    } catch (error) {
-    }
-  }
-  
-  if (notification.related_article) {
-    if (notification.related_comment) {
-      router.push({
-        path: `/community/articles/${notification.related_article}`,
-        hash: `#comment-${notification.related_comment}`
-      })
-    } else {
-      router.push(`/community/articles/${notification.related_article}`)
-    }
-  } else {
-    router.push('/community/notifications')
-  }
+  return openNotification(router, notification)
 }
 
 // 标记全部已读
@@ -210,6 +195,7 @@ const handleMarkAllRead = async () => {
     await markAllAsRead()
     notifications.value.forEach(n => n.is_read = true)
     unreadCount.value = 0
+    window.dispatchEvent(new CustomEvent('notification-read'))
     ElMessage.success(t('notifications.markedAllRead'))
   } catch (error) {
     ElMessage.error(t('notifications.markAllReadFailed'))
@@ -221,18 +207,10 @@ const handleMarkAllRead = async () => {
 // WebSocket 消息处理
 const handleWebSocketMessage = (data) => {
   if (data.type === 'notification') {
-    // 收到新通知
-    unreadCount.value++
-    
-    // 如果下拉菜单打开，添加到列表顶部
-    if (dropdownVisible.value) {
-      notifications.value.unshift(data.notification)
-      // 保持列表最多显示 10 条
-      if (notifications.value.length > 10) {
-        notifications.value.pop()
-      }
-    }
-    
+    // 多人点赞会更新同一条通知，未读数以服务端为准。
+    fetchUnreadCount()
+    if (dropdownVisible.value) fetchNotifications()
+
     // 触发自定义事件，供 App.vue 显示弹窗
     window.dispatchEvent(new CustomEvent('new-notification', { 
       detail: data.notification 
@@ -243,10 +221,23 @@ const handleWebSocketMessage = (data) => {
 // 监听通知已读事件
 const handleNotificationRead = () => {
   fetchUnreadCount()
+  if (dropdownVisible.value) fetchNotifications()
 }
+
+// 临时断线时保留未读数，切换账号后清空上一位用户的通知。
+watch(() => authStore.user?.id, userId => {
+  ++countRequest
+  ++listRequest
+  loading.value = false
+  closeDropdown()
+  notifications.value = []
+  unreadCount.value = 0
+  if (userId) fetchUnreadCount()
+})
 
 // WebSocket 连接状态处理
 let unsubscribeMessage = null
+let unsubscribeConnection = null
 
 onMounted(() => {
   // 获取初始未读数量
@@ -254,6 +245,12 @@ onMounted(() => {
   
   // 订阅 WebSocket 消息
   unsubscribeMessage = websocketService.onMessage(handleWebSocketMessage)
+  unsubscribeConnection = websocketService.onConnection(connected => {
+    if (connected) {
+      fetchUnreadCount()
+      if (dropdownVisible.value) fetchNotifications()
+    }
+  })
   
   // 监听通知已读事件
   window.addEventListener('notification-read', handleNotificationRead)
@@ -261,6 +258,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   // 取消订阅
+  unsubscribeConnection?.()
   if (unsubscribeMessage) {
     unsubscribeMessage()
   }

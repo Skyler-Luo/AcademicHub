@@ -1,5 +1,5 @@
 from django.db.models import Q, F
-from rest_framework.generics import ListAPIView
+from rest_framework.generics import ListAPIView, RetrieveAPIView
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -44,6 +44,12 @@ class NewsListView(ListAPIView):
             qs = qs.filter(Q(title__icontains=q) | Q(summary__icontains=q) | Q(content__icontains=q))
 
         return qs.order_by("-published_at", "-id")
+
+
+class NewsDetailView(RetrieveAPIView):
+    permission_classes = [AllowAny]
+    serializer_class = NewsItemPublicSerializer
+    queryset = NewsItem.objects.select_related('category').filter(is_published=True)
 
 
 class NewsViewIncrementView(APIView):

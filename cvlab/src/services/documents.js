@@ -2,7 +2,7 @@
  * 文档资源 API 服务
  * 提供文档的 CRUD 操作、上传、下载等功能
  */
-import { apiClient, parsePaginatedResponse, buildQueryParams } from './api'
+import { apiClient, parsePaginatedResponse } from './api'
 
 /**
  * 允许的文件类型映射
@@ -61,7 +61,7 @@ export const MAX_FILE_SIZE = 50 * 1024 * 1024
  * @returns {Promise<Object>} 分页文档列表
  */
 export async function getDocuments(options = {}) {
-  const { page = 1, pageSize = 12, search, fileTypes, ordering = '-upload_time' } = options
+  const { page = 1, pageSize = 12, search, id, fileTypes, ordering = '-upload_time,-id' } = options
   
   const params = {
     page,
@@ -73,25 +73,15 @@ export async function getDocuments(options = {}) {
     params.search = search
   }
   
-  // 如果有多个文件类型，需要特殊处理
-  if (fileTypes && fileTypes.length > 0) {
-    // Django filter 支持 file_type__in 查询
-    // 但由于 DRF 的 filterset_fields 限制，我们需要发送多个 file_type 参数
-    // 或者在后端修改为支持 __in 查询
-    // 这里先使用第一个类型作为筛选（临时方案）
+  if (id) params.id = id
+  if (fileTypes?.length === 1) {
     params.file_type = fileTypes[0]
+  } else if (fileTypes?.length > 1) {
+    params.file_type__in = fileTypes.join(',')
   }
-  
+
   const response = await apiClient.get('/documents/', { params })
-  
-  // 如果有多个文件类型，在前端进行二次过滤
-  let result = parsePaginatedResponse(response)
-  if (fileTypes && fileTypes.length > 1) {
-    result.results = result.results.filter(doc => fileTypes.includes(doc.file_type))
-    result.count = result.results.length
-  }
-  
-  return result
+  return parsePaginatedResponse(response)
 }
 
 /**
@@ -238,5 +228,10 @@ export function formatFileSize(bytes) {
  */
 export function getFileName(filePath) {
   if (!filePath) return ''
-  return filePath.split('/').pop()
+  const filename = filePath.split(/[?#]/, 1)[0].split('/').pop()
+  try {
+    return decodeURIComponent(filename)
+  } catch {
+    return filename
+  }
 }

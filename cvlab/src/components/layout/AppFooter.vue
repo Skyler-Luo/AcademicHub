@@ -69,7 +69,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { HomeFilled, Position, Share, Location, Message, Phone } from '@element-plus/icons-vue'
 
 const route = useRoute()
 const { t, locale } = useI18n()
@@ -114,12 +114,16 @@ const handleShare = async () => {
     } catch { }
     return
   }
+  let copied = false
   try {
     await navigator.clipboard.writeText(shareData.url)
-    ElMessage.success(t('footer.copySuccess'))
+    copied = true
   } catch {
-    ElMessage.error(t('footer.copyFail'))
+    // 剪贴板权限被拒绝时提示复制失败。
   }
+  const { ElMessage } = await import('element-plus/es/components/message/index')
+  if (copied) ElMessage.success(t('footer.copySuccess'))
+  else ElMessage.error(t('footer.copyFail'))
 }
 </script>
 

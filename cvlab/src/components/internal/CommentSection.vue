@@ -61,7 +61,7 @@
 
     <!-- 分页 -->
     <div v-if="totalCount > pageSize" class="pagination-wrapper">
-      <el-pagination
+      <el-pagination :pager-count="5"
         v-model:current-page="currentPage"
         :page-size="pageSize"
         :total="totalCount"
@@ -83,7 +83,7 @@ import {
   getComments, 
   createComment, 
   deleteComment, 
-  likeComment 
+  toggleCommentLike
 } from '@/services/comments'
 
 // Props
@@ -177,8 +177,9 @@ const handleSubmitComment = async ({ content, images }) => {
 }
 
 // 回复评论
-const handleReply = async (parentComment, replyContent) => {
+const handleReply = async (parentComment, replyContent, done) => {
   if (!replyContent.trim()) {
+    done?.(false)
     ElMessage.warning('请输入回复内容')
     return
   }
@@ -200,9 +201,11 @@ const handleReply = async (parentComment, replyContent) => {
     parentComment.replies.push({ ...newReply, replies: newReply.replies || [] })
     totalCount.value += 1
     
+    done?.(true)
     ElMessage.success('回复成功')
     emit('comment-added', newReply)
   } catch (error) {
+    done?.(false)
     ElMessage.error(error.response?.data?.detail || '回复失败')
   }
 }
@@ -215,9 +218,7 @@ const handleLike = async (comment) => {
   }
 
   try {
-    const response = await likeComment(comment.id)
-    comment.is_liked = response.liked
-    comment.like_count = response.like_count
+    await toggleCommentLike(comment)
   } catch (error) {
     ElMessage.error('操作失败')
   }

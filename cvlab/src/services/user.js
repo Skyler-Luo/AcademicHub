@@ -13,6 +13,15 @@ export async function getProfile() {
   return response.data
 }
 
+export async function requestPasswordReset(data) {
+  const response = await apiClient.post('/accounts/password-reset/', data)
+  return response.data
+}
+
+export async function confirmPasswordReset(data) {
+  await apiClient.post('/accounts/password-reset/confirm/', data)
+}
+
 export async function registerUser(data) {
   const response = await apiClient.post('/accounts/register/', data)
   return response.data
@@ -25,7 +34,7 @@ export async function registerUser(data) {
  * @returns {Promise<Object>} 更新后的用户信息
  */
 export async function updateProfile(username, data) {
-  const response = await apiClient.patch(`/accounts/users/${username}/info/`, data)
+  const response = await apiClient.patch(`/accounts/users/${encodeURIComponent(username)}/info/`, data)
   return response.data
 }
 
@@ -38,7 +47,7 @@ export async function updateProfile(username, data) {
 export async function uploadAvatar(username, file) {
   const formData = new FormData()
   formData.append('avatar', file)
-  const response = await apiClient.patch(`/accounts/users/${username}/info/`, formData, {
+  const response = await apiClient.patch(`/accounts/users/${encodeURIComponent(username)}/info/`, formData, {
     headers: {
       'Content-Type': 'multipart/form-data'
     }

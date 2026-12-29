@@ -1,26 +1,36 @@
 <template>
     <div class="news-page">
-        <h1 class="page-title">新闻动态</h1>
+        <h1 class="page-title">{{ t('home.news.title') }}</h1>
 
-        <div class="news-filters">
-            <el-select v-model="categoryFilter" placeholder="新闻分类" clearable @change="filterNews">
+        <div v-if="!currentNews" class="news-filters">
+            <el-select v-model="categoryFilter" :placeholder="t('newsPage.category')" clearable @change="filterNews">
                 <el-option v-for="category in categories" :key="category" :label="category" :value="category" />
             </el-select>
 
-            <el-date-picker v-model="dateRange" type="daterange" range-separator="至" start-placeholder="开始日期"
-                end-placeholder="结束日期" format="YYYY-MM-DD" value-format="YYYY-MM-DD" @change="filterNews" />
+            <div v-if="useDateInputs" class="date-inputs">
+                <label>
+                    {{ t('newsPage.start') }}
+                    <input type="date" :value="dateRange?.[0]" :max="dateRange?.[1]" @change="setDate(0, $event.target.value)" />
+                </label>
+                <label>
+                    {{ t('newsPage.end') }}
+                    <input type="date" :value="dateRange?.[1]" :min="dateRange?.[0]" @change="setDate(1, $event.target.value)" />
+                </label>
+            </div>
+            <el-date-picker v-else v-model="dateRange" type="daterange" :range-separator="t('newsPage.to')" :start-placeholder="t('newsPage.start')"
+                :end-placeholder="t('newsPage.end')" format="YYYY-MM-DD" value-format="YYYY-MM-DD" @change="filterNews" />
 
-            <el-input v-model="searchKeyword" placeholder="搜索关键词" :prefix-icon="Search" clearable @input="filterNews" />
+            <el-input v-model="searchKeyword" :placeholder="t('newsPage.keywords')" :prefix-icon="Search" clearable @input="filterNews" />
         </div>
 
         <div class="news-container">
             <div class="news-sidebar">
                 <button type="button" class="news-sidebar-toggle" @click="toggleSidebar">
-                    <span>热门新闻与归档</span>
-                    <span class="toggle-text">{{ isSidebarOpen ? '收起' : '展开' }}</span>
+                    <span>{{ t('newsPage.sidebar') }}</span>
+                    <span class="toggle-text">{{ isSidebarOpen ? t('newsPage.collapse') : t('newsPage.expand') }}</span>
                 </button>
                 <div v-show="!isMobile || isSidebarOpen" class="news-sidebar-content">
-                    <h3>热门新闻</h3>
+                    <h3>{{ t('newsPage.popular') }}</h3>
                     <ul class="hot-news-list">
                         <li v-for="item in hotNews" :key="item.id" @click="viewNews(item)">
                             <span class="hot-news-title">{{ item.title }}</span>
@@ -28,7 +38,7 @@
                         </li>
                     </ul>
 
-                    <h3 class="mt-4">新闻归档</h3>
+                    <h3 class="mt-4">{{ t('newsPage.archive') }}</h3>
                     <el-tree :data="archiveTree" :props="defaultProps" @node-click="handleArchiveClick" />
                 </div>
             </div>
@@ -36,7 +46,11 @@
             <div class="news-content">
                 <transition name="fade" mode="out-in">
                     <div v-if="!currentNews" class="news-list">
-                        <el-empty v-if="filteredNews.length === 0" description="暂无相关新闻" />
+                        <p v-if="loading">{{ t('common.loading') }}</p>
+                        <el-empty v-else-if="loadFailed" :description="t('newsPage.failed')">
+                            <el-button @click="loadNews">{{ t('common.retry') }}</el-button>
+                        </el-empty>
+                        <el-empty v-else-if="filteredNews.length === 0" :description="t('newsPage.empty')" />
                         <el-card v-for="news in paginatedNews" :key="news.id" class="news-card" @click="viewNews(news)">
                             <div class="news-card-content">
                                 <div v-if="news.coverImage" class="news-image">
@@ -45,7 +59,7 @@
                                 <div class="news-info">
                                     <h3 class="news-title">{{ news.title }}</h3>
                                     <div class="news-meta">
-                                        <el-tag size="small">{{ news.category }}</el-tag>
+                                        <el-tag v-if="news.category" size="small">{{ news.category }}</el-tag>
                                         <span class="news-date">{{ formatDate(news.date) }}</span>
                                         <span class="news-views"><el-icon>
                                                 <View />
@@ -56,19 +70,19 @@
                             </div>
                         </el-card>
 
-                        <el-pagination v-if="filteredNews.length > pageSize" v-model:current-page="currentPage"
+                        <el-pagination :pager-count="5" v-if="filteredNews.length > pageSize" v-model:current-page="currentPage"
                             v-model:page-size="pageSize" :page-sizes="[5, 10, 20]" :total="filteredNews.length"
                             layout="total, sizes, prev, pager, next" class="pagination" />
                     </div>
 
                     <div v-else class="news-detail">
                         <div class="news-detail-header">
-                            <el-button @click="backToList" text :icon="ArrowLeft">返回列表</el-button>
+                            <el-button @click="backToList" text :icon="ArrowLeft">{{ t('newsPage.back') }}</el-button>
                             <div class="news-detail-title">
                                 <h2>{{ currentNews.title }}</h2>
                                 <div class="news-detail-meta">
-                                    <span>分类：<el-tag size="small">{{ currentNews.category }}</el-tag></span>
-                                    <span>发布日期：{{ formatDate(currentNews.date) }}</span>
+                                    <span v-if="currentNews.category">{{ t('common.category') }} <el-tag size="small">{{ currentNews.category }}</el-tag></span>
+                                    <span>{{ t('newsPage.date') }} {{ formatDate(currentNews.date) }}</span>
                                     <span><el-icon>
                                             <View />
                                         </el-icon> {{ currentNews.views }}</span>
@@ -84,8 +98,8 @@
                         </div>
 
                         <div class="news-detail-actions">
-                            <el-button type="primary" @click="shareNews">分享</el-button>
-                            <el-button @click="printNews">打印</el-button>
+                            <el-button type="primary" @click="shareNews">{{ t('common.share') }}</el-button>
+                            <el-button @click="printNews">{{ t('newsPage.print') }}</el-button>
                         </div>
 
                         <div class="news-navigation">
@@ -93,10 +107,10 @@
                                 <el-icon>
                                     <ArrowLeft />
                                 </el-icon>
-                                <span>上一篇：{{ prevNews.title }}</span>
+                                <span>{{ t('newsPage.previous') }} {{ prevNews.title }}</span>
                             </div>
                             <div v-if="nextNews" @click="viewNews(nextNews)" class="next-news">
-                                <span>下一篇：{{ nextNews.title }}</span>
+                                <span>{{ t('newsPage.next') }} {{ nextNews.title }}</span>
                                 <el-icon>
                                     <ArrowRight />
                                 </el-icon>
@@ -104,7 +118,7 @@
                         </div>
 
                         <div class="related-news">
-                            <h3>相关新闻</h3>
+                            <h3>{{ t('newsPage.related') }}</h3>
                             <ul>
                                 <li v-for="news in relatedNews" :key="news.id" @click="viewNews(news)">
                                     {{ news.title }}
@@ -119,10 +133,18 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { useI18n } from 'vue-i18n';
 import { Search, View, ArrowLeft, ArrowRight } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
-import { getNewsList, incrementNewsViews } from '@/services/publicContent.js';
+import { getNewsList, getNewsItem, incrementNewsViews } from '@/services/publicContent.js';
+
+const { t, locale } = useI18n();
+const route = useRoute();
+const router = useRouter();
+const loading = ref(true);
+const loadFailed = ref(false);
 
 // 过滤条件
 const categoryFilter = ref('');
@@ -130,6 +152,16 @@ const dateRange = ref([]);
 const searchKeyword = ref('');
 const isMobile = ref(false);
 const isSidebarOpen = ref(true);
+
+// 只有一个日期时保留独立输入框，旋转手机后仍能看到并清除筛选条件。
+const useDateInputs = computed(() => isMobile.value || Boolean(dateRange.value?.[0]) !== Boolean(dateRange.value?.[1]));
+const setDate = (index, value) => {
+    const range = [...(dateRange.value || [])];
+    range[index] = value;
+    if (range[0] && range[1] && range[0] > range[1]) range[1 - index] = '';
+    dateRange.value = range;
+    filterNews();
+};
 
 // 分页
 const currentPage = ref(1);
@@ -141,7 +173,7 @@ const allNews = ref([]);
 // 所有新闻分类
 const categories = computed(() => {
     const categorySet = new Set();
-    allNews.value.forEach(news => categorySet.add(news.category));
+    allNews.value.forEach(news => { if (news.category) categorySet.add(news.category); });
     return Array.from(categorySet);
 });
 
@@ -173,9 +205,9 @@ const archiveTree = computed(() => {
     for (const year in years) {
         const children = [];
         for (const month in years[year]) {
-            const monthNames = ['一月', '二月', '三月', '四月', '五月', '六月', '七月', '八月', '九月', '十月', '十一月', '十二月'];
+            const monthLabel = new Date(year, Number(month) - 1, 1).toLocaleDateString(locale.value, { month: 'long' });
             children.push({
-                label: `${monthNames[parseInt(month) - 1]} (${years[year][month].length})`,
+                label: `${monthLabel} (${years[year][month].length})`,
                 value: { year, month },
                 children: years[year][month].map(news => ({
                     label: news.title,
@@ -185,7 +217,7 @@ const archiveTree = computed(() => {
         }
 
         result.push({
-            label: `${year}年 (${Object.values(years[year]).flat().length})`,
+            label: `${year}${locale.value === 'zh' ? '年' : ''} (${Object.values(years[year]).flat().length})`,
             value: { year },
             children
         });
@@ -208,16 +240,10 @@ const filteredNews = computed(() => {
         result = result.filter(news => news.category === categoryFilter.value);
     }
 
-    // 日期范围过滤
-    if (dateRange.value && dateRange.value.length === 2) {
-        const startDate = new Date(dateRange.value[0]);
-        const endDate = new Date(dateRange.value[1]);
-
-        result = result.filter(news => {
-            const newsDate = new Date(news.date);
-            return newsDate >= startDate && newsDate <= endDate;
-        });
-    }
+    // 接口和筛选器均使用 YYYY-MM-DD，起止日期都包含在结果中。
+    const [start, end] = dateRange.value || [];
+    if (start) result = result.filter(news => news.date >= start);
+    if (end) result = result.filter(news => news.date <= end);
 
     // 关键词搜索
     if (searchKeyword.value) {
@@ -258,7 +284,7 @@ const nextNews = computed(() => {
     if (!currentNews.value) return null;
 
     const currentIndex = allNews.value.findIndex(news => news.id === currentNews.value.id);
-    if (currentIndex < allNews.value.length - 1) {
+    if (currentIndex >= 0 && currentIndex < allNews.value.length - 1) {
         return allNews.value[currentIndex + 1];
     }
     return null;
@@ -279,8 +305,8 @@ const relatedNews = computed(() => {
 
 // 格式化日期
 const formatDate = (dateString) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('zh-CN', {
+    const date = new Date(dateString + 'T00:00:00');
+    return date.toLocaleDateString(locale.value, {
         year: 'numeric',
         month: 'long',
         day: 'numeric'
@@ -315,7 +341,7 @@ const handleArchiveClick = (data) => {
 
         // 应用过滤并返回列表视图
         filterNews();
-        currentNews.value = null;
+        backToList();
     } else if (typeof data.value === 'number') {
         // 点击的是具体新闻
         const newsId = data.value;
@@ -332,32 +358,38 @@ const filterNews = () => {
     currentPage.value = 1;
 };
 
-// 查看新闻详情
-const viewNews = (news) => {
-    currentNews.value = news;
-    incrementNewsViews({ id: news.id }).then((data) => {
-        if (data && data.id === news.id && data.views !== undefined && data.views !== null) {
-            news.views = Number(data.views);
-        } else {
-            news.views += 1;
-        }
-    }).catch(() => {
-        news.views += 1;
-    });
-
-    // 滚动到页面顶部
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-};
-
-// 返回新闻列表
-const backToList = () => {
+// 以地址栏中的新闻编号为准，刷新、后退和分享都能恢复详情。
+const viewNews = news => router.push(news.link);
+const backToList = () => router.push({ name: 'news' });
+let detailRequest = 0;
+watch([() => route.query.id, loading], async ([id, pending]) => {
+    const request = ++detailRequest;
     currentNews.value = null;
-};
+    if (pending || !id || route.name !== 'news') return;
+    try {
+        if (typeof id !== 'string' || !/^[1-9]\d{0,18}$/.test(id)) throw new Error();
+        const news = allNews.value.find(item => String(item.id) === id) || await getNewsItem(id);
+        if (request !== detailRequest) return;
+        currentNews.value = news;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        const data = await incrementNewsViews({ id: news.id, locale: news.locale });
+        if (data?.id === news.id && data.views != null) news.views = Number(data.views);
+    } catch {
+        if (request === detailRequest) {
+            ElMessage.warning(t('newsPage.missing'));
+            router.replace({ name: 'news' });
+        }
+    }
+});
 
-// 分享新闻
-const shareNews = () => {
-    // 实际项目中应该实现分享功能
-    ElMessage.success('分享功能开发中...');
+const shareNews = async () => {
+    const url = new URL(router.resolve(currentNews.value.link).href, window.location.href).href;
+    try {
+        await navigator.clipboard.writeText(url);
+        ElMessage.success(t('newsPage.copied'));
+    } catch {
+        window.prompt(t('newsPage.copy'), url);
+    }
 };
 
 // 打印新闻
@@ -383,20 +415,26 @@ const toggleSidebar = () => {
     }
 };
 
-onMounted(async () => {
+async function loadNews() {
+    loading.value = true;
+    loadFailed.value = false;
     try {
-        const list = await getNewsList({ page: 1, pageSize: 100 });
-        if (Array.isArray(list) && list.length) {
-            allNews.value = list;
-        }
-    } catch (e) {
-        allNews.value = [];
+        allNews.value = await getNewsList({ allPages: true, pageSize: 100 });
+    } catch {
+        loadFailed.value = true;
+    } finally {
+        loading.value = false;
     }
+}
+
+onMounted(() => {
+    loadNews();
     updateIsMobile();
     window.addEventListener('resize', updateIsMobile);
 });
 
 onBeforeUnmount(() => {
+    ++detailRequest;
     window.removeEventListener('resize', updateIsMobile);
 });
 </script>
@@ -420,6 +458,34 @@ onBeforeUnmount(() => {
         margin-bottom: 20px;
         flex-wrap: wrap;
 
+        .date-inputs {
+            display: flex;
+            gap: 10px;
+            min-width: 0;
+
+            label {
+                flex: 1;
+                min-width: 0;
+                font-size: 13px;
+                color: var(--el-text-color-regular);
+            }
+
+            input {
+                display: block;
+                box-sizing: border-box;
+                width: 100%;
+                min-width: 0;
+                margin-top: 4px;
+                padding: 5px 3px;
+                height: 36px;
+                border: 1px solid var(--el-border-color);
+                border-radius: var(--el-border-radius-base);
+                background: var(--el-fill-color-blank);
+                color: inherit;
+                font: inherit;
+            }
+        }
+
         .el-input,
         .el-select,
         .el-date-picker {
@@ -430,8 +496,9 @@ onBeforeUnmount(() => {
             flex-direction: column;
 
             .el-input,
-            .el-select,
-            .el-date-picker {
+            .el-select {
+                min-width: 0;
+                width: 100%;
                 max-width: 100%;
             }
         }

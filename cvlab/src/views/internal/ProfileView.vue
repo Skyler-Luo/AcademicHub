@@ -160,6 +160,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/store/auth'
 import { ElMessage } from 'element-plus'
 import { Camera, School, Reading, Calendar, Document, Star, Bell, Lock } from '@element-plus/icons-vue'
 import PersonalAnalytics from '@/components/internal/PersonalAnalytics.vue'
@@ -167,6 +168,13 @@ import { getProfile, updateProfile, uploadAvatar, getUserStats } from '@/service
 
 const { t } = useI18n()
 const router = useRouter()
+const authStore = useAuthStore()
+
+function syncProfile(data) {
+  if (!authStore.user || data.id !== authStore.user.id) return
+  userProfile.value = { ...userProfile.value, ...data }
+  Object.assign(authStore.user, data)
+}
 
 // 状态
 const loading = ref(false)
@@ -301,7 +309,7 @@ const beforeAvatarUpload = (file) => {
 const handleAvatarUpload = async ({ file }) => {
   try {
     const data = await uploadAvatar(userProfile.value.username, file)
-    userProfile.value.avatar = data.avatar
+    syncProfile({ id: data.id, avatar: data.avatar })
     ElMessage.success(t('profile.avatarSuccess'))
   } catch (error) {
     ElMessage.error(t('profile.avatarError'))
@@ -326,7 +334,7 @@ const handleSave = async () => {
   saving.value = true
   try {
     const data = await updateProfile(userProfile.value.username, payload)
-    userProfile.value = { ...userProfile.value, ...data }
+    syncProfile(data)
     Object.assign(editForm, payload)
     originalForm.value = buildComparableForm(payload)
     ElMessage.success(t('profile.saveSuccess'))

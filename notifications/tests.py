@@ -1,9 +1,13 @@
+from unittest.mock import patch
+
+from django.db import transaction
 from django.test import TestCase
+from .utils import create_and_push_notification, bulk_create_and_push_notifications
 from django.urls import reverse
 from rest_framework.test import APITestCase
 from rest_framework import status
 from django.contrib.auth import get_user_model
-from .models import Notification
+from .models import Announcement, Notification
 from rest_framework_simplejwt.tokens import RefreshToken
 from hypothesis import given, strategies as st, settings as hypothesis_settings
 from hypothesis.extra.django import TestCase as HypothesisTestCase
@@ -35,6 +39,98 @@ class NotificationTests(APITestCase):
         # 获取JWT token
         refresh = RefreshToken.for_user(self.user)
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
+
+    @patch('notifications.utils.send_notification_to_websocket')
+    def test_push_once_after_commit(self, push):
+        data = dict(user=self.user, content='hello', notification_type='system')
+        with self.captureOnCommitCallbacks(execute=True):
+            single = create_and_push_notification(**data)
+            batch = bulk_create_and_push_notifications([data, data])
+            direct = Notification.objects.create(**data)
+            direct.mark_as_read()
+            with transaction.atomic():
+                create_and_push_notification(**data)
+                transaction.set_rollback(True)
+            push.assert_not_called()
+        self.assertEqual([call.args[0].pk for call in push.call_args_list],
+                         [single.pk, batch[0].pk, batch[1].pk, direct.pk])
+
+    def test_notification_writes_are_limited_to_dedicated_actions(self):
+        other = CustomUser.objects.create_user(username='other')
+        data = dict(user=other.pk, content='hello', notification_type='announcement')
+        detail = reverse('notification-detail', args=[self.notification.pk])
+        self.assertEqual(self.client.post(reverse('notification-list'), data).status_code, 405)
+        self.assertEqual(self.client.patch(detail, data).status_code, 405)
+        self.assertEqual(self.client.put(detail, data).status_code, 405)
+        self.assertEqual(self.client.post(reverse('notification-create-announcement'), data).status_code, 403)
+        self.assertFalse(other.notifications.exists())
+        self.assertEqual(self.client.delete(detail).status_code, 204)
+
+    def test_announcement_targets(self):
+        admin = CustomUser.objects.create_user(username='admin', is_staff=True)
+        self.client.force_authenticate(admin)
+        url = reverse('notification-create-announcement')
+        for data in ({'target': 'unknown'}, {'target': 'selected'},
+                     {'target': 'selected', 'user_ids': ['invalid']},
+                     {'target': 'selected', 'user_ids': [self.user.pk, 999999]},
+                     {'target': 'all', 'content': '   '}):
+            with self.subTest(data=data):
+                response = self.client.post(url, {'content': 'hello', **data}, format='json')
+                self.assertEqual(response.status_code, 400)
+        self.assertEqual(Notification.objects.count(), 1)
+        response = self.client.post(url, dict(content='hello', target='selected',
+                                              user_ids=[self.user.pk]), format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['count'], 1)
+        self.assertFalse(admin.notifications.exists())
+
+    def test_page_size_and_stable_order(self):
+        Notification.objects.bulk_create([
+            Notification(user=self.user, content=str(i), notification_type='system',
+                         created_at=self.notification.created_at) for i in range(20)
+        ])
+        url = reverse('notification-list')
+        first = self.client.get(url, {'page_size': 20}).data
+        second = self.client.get(url, {'page_size': 20, 'page': 2}).data
+        self.assertEqual(len(first['results']), 20)
+        self.assertEqual([row['id'] for row in second['results']], [self.notification.pk])
+        self.assertEqual(len(self.client.get(url).data['results']), 8)
+
+    @patch('notifications.utils.send_notification_to_websocket')
+    def test_announcement_mentions_do_not_duplicate(self, push):
+        announcement = Announcement.objects.create(title='组会', content='@all @testuser @testuser')
+        with self.captureOnCommitCallbacks(execute=True):
+            announcement.send_announcement_with_mentions()
+        push.assert_called_once()
+        self.assertEqual(push.call_args.args[0].user_id, self.user.pk)
+
+    def test_mentions_preserve_username_and_ignore_email_addresses(self):
+        targets = [CustomUser.objects.create_user(username=name)
+                   for name in ('first.last', 'lab-01', 'group+test', '枚举用户', 'guest@lab.edu')]
+        CustomUser.objects.create_user(username='first')
+        CustomUser.objects.create_user(username='lab')
+        content = ('联系 team@all.example，@first.last @first.last，@lab-01 '
+                   '@group+test @枚举用户 @guest@lab.edu。')
+        article = Article.objects.create(author=self.user, title='讨论', body='正文', status='published')
+        comment = Comment.objects.create(article=article, author=self.user, content=content)
+        self.assertCountEqual(Notification.objects.filter(related_comment=comment).values_list('user_id', flat=True),
+                              [user.pk for user in targets])
+        announcement = Announcement.objects.create(title='联络', content=content)
+        announcement.send_announcement_with_mentions()
+        recipients = Notification.objects.filter(related_comment__isnull=True).exclude(pk=self.notification.pk)
+        self.assertCountEqual(recipients.values_list('user_id', flat=True), [user.pk for user in targets])
+
+    def test_all_mention_respects_draft_visibility_and_no_duplicate_recipient(self):
+        member = CustomUser.objects.create_user(username='member')
+        CustomUser.objects.create_user(username='former', is_active=False)
+        article = Article.objects.create(author=self.user, title='备忘', body='正文', status='draft')
+        draft = Comment.objects.create(article=article, author=self.user, content='@all @member')
+        self.assertFalse(Notification.objects.filter(related_comment=draft).exists())
+        article.status = 'published'
+        article.save()
+        public = Comment.objects.create(article=article, author=self.user, content='@member @all @all')
+        self.assertEqual(list(Notification.objects.filter(related_comment=public).values_list('user_id', flat=True)),
+                         [member.pk])
 
     def test_get_notification_list(self):
         """测试获取通知列表"""
@@ -193,7 +289,7 @@ class CommentNotificationTests(HypothesisTestCase):
         # 验证被回复者收到通知
         notifications = Notification.objects.filter(
             user=self.commenter,
-            notification_type='comment'
+            notification_type='reply'
         )
         
         # 断言：被回复者应收到一条通知
@@ -247,7 +343,7 @@ class CommentNotificationTests(HypothesisTestCase):
         # 验证评论者没有收到自己回复自己的通知
         notifications = Notification.objects.filter(
             user=self.commenter,
-            notification_type='comment'
+            notification_type='reply'
         )
         
         self.assertEqual(notifications.count(), 0)
@@ -278,7 +374,7 @@ class CommentNotificationTests(HypothesisTestCase):
         # 验证被回复者（commenter）收到通知
         commenter_notifications = Notification.objects.filter(
             user=self.commenter,
-            notification_type='comment'
+            notification_type='reply'
         )
         self.assertEqual(commenter_notifications.count(), 1)
 
@@ -494,3 +590,44 @@ class NotificationReadStatusTests(HypothesisTestCase):
         # 断言
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data['count'], 5)
+
+
+class NotificationSocketTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = CustomUser.objects.create_user(username='receiver')
+        cls.disabled = CustomUser.objects.create_user(username='disabled', is_active=False)
+        cls.mine = Notification.objects.create(user=cls.user, content='mine', notification_type='system')
+        cls.other = Notification.objects.create(user=cls.disabled, content='other', notification_type='system')
+
+    async def test_inactive_user_cannot_connect(self):
+        from channels.testing import WebsocketCommunicator
+        from .consumers import NotificationConsumer
+
+        token = RefreshToken.for_user(self.disabled).access_token
+        socket = WebsocketCommunicator(NotificationConsumer.as_asgi(), f'/ws/?token={token}')
+        self.assertEqual(await socket.connect(), (False, 4002))
+        await socket.disconnect()
+
+    async def test_invalid_messages_and_read_ownership(self):
+        from channels.testing import WebsocketCommunicator
+        from .consumers import NotificationConsumer
+
+        token = RefreshToken.for_user(self.user).access_token
+        socket = WebsocketCommunicator(NotificationConsumer.as_asgi(), f'/ws/?token={token}')
+        self.assertTrue((await socket.connect())[0])
+        try:
+            self.assertEqual((await socket.receive_json_from())['user_id'], self.user.pk)
+            await socket.send_json_to([])
+            for pk in [True, {}, 'invalid', 2**64, self.other.pk]:
+                await socket.send_json_to({'type': 'mark_read', 'notification_id': pk})
+            await socket.send_json_to({'type': 'ping'})
+            self.assertEqual(await socket.receive_json_from(), {'type': 'pong'})
+            self.assertFalse(await Notification.objects.filter(is_read=True).aexists())
+            await socket.send_json_to({'type': 'mark_read', 'notification_id': str(self.mine.pk)})
+            await socket.send_json_to({'type': 'ping'})
+            self.assertEqual(await socket.receive_json_from(), {'type': 'pong'})
+            await self.mine.arefresh_from_db()
+            self.assertTrue(self.mine.is_read)
+        finally:
+            await socket.disconnect()

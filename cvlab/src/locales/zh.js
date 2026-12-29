@@ -1,7 +1,31 @@
 // 中文语言包
 export default {
+    newsPage: {
+        category: '新闻分类',
+        to: '至',
+        start: '开始日期',
+        end: '结束日期',
+        keywords: '搜索关键词',
+        sidebar: '热门新闻与归档',
+        collapse: '收起',
+        expand: '展开',
+        popular: '热门新闻',
+        archive: '新闻归档',
+        empty: '暂无相关新闻',
+        back: '返回列表',
+        date: '发布日期',
+        print: '打印',
+        previous: '上一篇',
+        next: '下一篇',
+        related: '相关新闻',
+        copied: '新闻链接已复制',
+        copy: '请复制新闻链接',
+        missing: '找不到这篇新闻',
+        failed: '新闻加载失败'
+    },
     // 通用词汇
     common: {
+        backToTop: '返回顶部',
         comingSoon: '敬请期待',
         featureInDevelopment: '此功能正在开发中...',
         title: '标题',
@@ -272,6 +296,9 @@ export default {
                     deadline: '截止日期',
                     other: '其他'
                 },
+                moreEvents: '另有 {count} 项',
+                dayEvents: '{date} 的事件',
+                loadFailed: '加载事件失败',
                 noEvents: '暂无事件',
                 createEvent: '创建事件',
                 editEvent: '编辑事件',
@@ -330,6 +357,20 @@ export default {
         }
     },
     // 添加登录相关的翻译
+    recovery: {
+        optionalEmail: '邮箱（选填，用于找回密码）',
+        title: '找回密码',
+        choose: '设置新密码',
+        hint: '请输入用户名和已绑定的邮箱。未绑定邮箱或无法收信时，请联系管理员。',
+        send: '发送重置链接',
+        submit: '确认重置密码',
+        again: '重新申请链接',
+        login: '返回登录',
+        sent: '如果信息匹配，重置链接会发至该邮箱，链接一小时内有效。',
+        disabled: '本站尚未配置密码重置邮件，请联系管理员。',
+        invalid: '链接不完整，请重新申请。',
+        success: '密码已重置，请重新登录'
+    },
     login: {
         title: '登录',
         subtitle: '欢迎回到 Sisyphus CV Lab',
@@ -479,6 +520,7 @@ export default {
         markAllReadSuccess: '已全部标记为已读',
         viewAll: '查看全部通知',
         empty: '暂无通知',
+        dismiss: '关闭通知',
         newNotification: '新消息',
         emptyState: {
             title: '暂无通知',
@@ -541,6 +583,7 @@ export default {
     },
     // 全局搜索
     search: {
+        loadMore: '加载更多',
         title: '全局搜索',
         placeholder: '搜索文章、资源...',
         searching: '搜索中...',
@@ -599,6 +642,7 @@ export default {
         filterByType: '按类型筛选',
         download: '下载',
         downloadStarted: '下载已开始',
+        fileMissing: '文件已不存在，请联系上传者重新上传',
         downloadFailed: '下载失败',
         confirmDelete: '确定要删除这个资源吗？',
         deleteSuccess: '删除成功',

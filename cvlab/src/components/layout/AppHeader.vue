@@ -82,50 +82,10 @@
             <GlobalSearch class="header-search" />
           </template>
           <language-switcher />
-          <template v-if="isInternalCommunity">
-            <NotificationBell v-if="authStore.isAuthenticated" class="header-notification" />
-            <!-- 用户头像下拉菜单 -->
-            <el-dropdown v-if="authStore.isAuthenticated" trigger="click" class="user-dropdown">
-              <div class="user-avatar-wrapper">
-                <el-avatar :size="36" :src="userAvatarUrl" class="user-avatar" @error="handleAvatarError">
-                  {{ userInitial }}
-                </el-avatar>
-              </div>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item @click="goToProfile">
-                    <el-icon>
-                      <User />
-                    </el-icon>
-                    {{ t('nav.profile') }}
-                  </el-dropdown-item>
-                  <el-dropdown-item @click="goToMyArticles">
-                    <el-icon>
-                      <Document />
-                    </el-icon>
-                    {{ t('nav.myArticles') }}
-                  </el-dropdown-item>
-                  <el-dropdown-item @click="goToMyFavorites">
-                    <el-icon>
-                      <Star />
-                    </el-icon>
-                    {{ t('nav.myFavorites') }}
-                  </el-dropdown-item>
-                  <el-dropdown-item divided @click="handleLogout">
-                    <el-icon>
-                      <SwitchButton />
-                    </el-icon>
-                    {{ t('auth.logout') }}
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-            <router-link v-else to="/login" class="login-btn">
-              <el-button type="text">{{ t('auth.login') }}</el-button>
-            </router-link>
-          </template>
+          <CommunityActions v-if="isInternalCommunity" @logout="handleLogout" />
         </div>
-        <div class="mobile-menu-toggle" @click="toggleMobileMenu" aria-label="菜单" role="button" tabindex="0">
+        <div class="mobile-menu-toggle" @click="toggleMobileMenu" @keydown.enter.prevent="toggleMobileMenu"
+             @keydown.space.prevent="toggleMobileMenu" :aria-expanded="mobileMenuOpen" aria-label="菜单" role="button" tabindex="0">
           <div class="hamburger-menu" :class="{ 'active': mobileMenuOpen }">
             <span></span>
             <span></span>
@@ -147,7 +107,7 @@
           </li>
         </ul>
         <ul v-else>
-          <li v-for="(item, index) in communityNavItems" :key="index" class="mobile-nav-item">
+          <li v-for="item in mobileCommunityItems" :key="item.path" class="mobile-nav-item">
             <router-link :to="item.path" @click="closeMobileMenu" :class="{ active: isActive(item.path) }">
               {{ t(item.titleKey) }}
             </router-link>
@@ -183,19 +143,18 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, defineAsyncComponent } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { User, Document, Star, SwitchButton } from '@element-plus/icons-vue'
 import LanguageSwitcher from '@/components/common/LanguageSwitcher.vue'
-import GlobalSearch from '@/components/internal/GlobalSearch.vue'
-import NotificationBell from '@/components/internal/NotificationBell.vue'
 import { useAuthStore } from '@/store/auth'
+
+const GlobalSearch = defineAsyncComponent(() => import(/* webpackChunkName: "community-header" */ '@/components/internal/GlobalSearch.vue'))
+const CommunityActions = defineAsyncComponent(() => import(/* webpackChunkName: "community-header" */ './CommunityActions.vue'))
 
 const route = useRoute()
 const router = useRouter()
 const mobileMenuOpen = ref(false)
-const avatarLoadError = ref(false)
 const { t } = useI18n()
 const authStore = useAuthStore()
 
@@ -218,21 +177,15 @@ const communityNavItems = [
   { titleKey: 'analytics.title', path: '/community/analytics' }
 ]
 
+const mobileCommunityItems = [
+  ...communityNavItems,
+  { titleKey: 'search.title', path: '/community/search' },
+  { titleKey: 'profile.links.notifications', path: '/community/profile/notifications' }
+]
+
 // 判断当前是否为内部社区页面
 const isInternalCommunity = computed(() => {
   return route.path.startsWith('/community')
-})
-
-// 用户头像 URL（通过代理访问）
-const userAvatarUrl = computed(() => {
-  if (avatarLoadError.value) return ''
-  return authStore.user?.avatar || ''
-})
-
-const userInitial = computed(() => {
-  const name = authStore.user?.username || authStore.user?.name || ''
-  if (!authStore.user?.id && name === 'user') return ''
-  return (name.charAt(0) || '').toUpperCase()
 })
 
 // 检查当前路由是否激活
@@ -272,10 +225,6 @@ const handleResize = () => {
   }
 }
 
-const handleAvatarError = () => {
-  avatarLoadError.value = true
-}
-
 // 添加事件监听器
 onMounted(() => {
   window.addEventListener('keydown', handleEscKey)
@@ -290,23 +239,9 @@ onUnmounted(() => {
 
 // 处理登出
 const handleLogout = async () => {
+  closeMobileMenu()
   await authStore.logout()
   router.push('/')
-}
-
-// 导航到个人中心
-const goToProfile = () => {
-  router.push('/community/profile')
-}
-
-// 导航到我的文章
-const goToMyArticles = () => {
-  router.push('/community/profile/articles')
-}
-
-// 导航到我的收藏
-const goToMyFavorites = () => {
-  router.push('/community/profile/favorites')
 }
 </script>
 
@@ -808,67 +743,7 @@ const goToMyFavorites = () => {
   border-top: 1px solid rgba(0, 0, 0, 0.1);
 }
 
-.login-btn {
-  margin-right: 16px;
-  font-weight: 500;
-  transition: all 0.3s ease;
-
-  &:hover {
-    color: var(--primary-color);
-    opacity: 0.9;
-  }
-}
-
 .header-search {
   margin-right: 12px;
-}
-
-.header-notification {
-  margin-left: 60px;
-}
-
-// 用户头像下拉菜单
-.user-dropdown {
-  margin-left: 12px;
-
-  .user-avatar-wrapper {
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    padding: 4px;
-    border-radius: 50%;
-    transition: all 0.3s ease;
-
-    &:hover {
-      background-color: rgba(30, 58, 138, 0.08);
-    }
-  }
-
-  .user-avatar {
-    border: 2px solid transparent;
-    background: linear-gradient(135deg, #e8eef7, #f0f4fa);
-    transition: all 0.3s ease;
-
-    &:hover {
-      border-color: var(--primary-color);
-      box-shadow: 0 2px 8px rgba(30, 58, 138, 0.2);
-    }
-  }
-}
-
-:deep(.el-dropdown-menu__item) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px;
-
-  .el-icon {
-    font-size: 16px;
-    color: var(--text-color-secondary);
-  }
-
-  &:hover .el-icon {
-    color: var(--primary-color);
-  }
 }
 </style>

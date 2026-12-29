@@ -1,4 +1,8 @@
+import { computed } from 'vue'
 import { createI18n } from 'vue-i18n'
+import { localeContextKey } from 'element-plus'
+import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import english from 'element-plus/es/locale/lang/en'
 import zh from '@/locales/zh'
 import en from '@/locales/en'
 
@@ -17,5 +21,11 @@ const i18n = createI18n({
 
 // 初始化时设置 HTML lang 属性
 document.querySelector('html').setAttribute('lang', savedLocale)
+
+// 让日期面板、分页和确认框跟随站点语言切换。
+export function installI18n(app) {
+    app.use(i18n)
+    app.provide(localeContextKey, computed(() => i18n.global.locale.value === 'en' ? english : zhCn))
+}
 
 export default i18n 

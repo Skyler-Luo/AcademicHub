@@ -1,17 +1,24 @@
 """全局搜索和统计视图"""
-from django.db.models import Q, Count
+from django.db.models import Q, Count, Sum
+from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
 from datetime import timedelta
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
-from collections import defaultdict
+from collections import Counter
 
-from articles.models import Article, Category
+from articles.models import Article, ArticleFavorite, Tag
 from documents.models import Document
 from comments.models import Comment
 from accounts.models import CustomUser
+
+
+class SearchParameters(serializers.Serializer):
+    limit = serializers.IntegerField(min_value=1, max_value=100, required=False)
+    page_size = serializers.IntegerField(min_value=1, max_value=100, required=False)
+    page = serializers.IntegerField(min_value=1, max_value=2**31 - 1, default=1)
 
 
 class GlobalSearchView(APIView):
@@ -32,7 +39,11 @@ class GlobalSearchView(APIView):
         """
         keyword = request.query_params.get('q', '').strip()
         content_type = request.query_params.get('type', '')
-        limit = int(request.query_params.get('limit', 10))
+        params = SearchParameters(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        paging = params.validated_data
+        limit = paging.get('limit', paging.get('page_size', 10))
+        offset = (paging['page'] - 1) * limit
         
         if not keyword:
             return Response({
@@ -43,6 +54,8 @@ class GlobalSearchView(APIView):
         
         results = {
             'keyword': keyword,
+            'article_count': 0,
+            'document_count': 0,
             'articles': [],
             'documents': []
         }
@@ -54,7 +67,8 @@ class GlobalSearchView(APIView):
                 Q(body__icontains=keyword) |
                 Q(summary__icontains=keyword),
                 status='published'
-            ).select_related('author', 'category')[:limit]
+            ).select_related('author', 'category').order_by('-published_at', '-pk')
+            results['article_count'] = articles.count()
             
             results['articles'] = [
                 {
@@ -68,7 +82,7 @@ class GlobalSearchView(APIView):
                     'like_count': article.like_count,
                     'type': 'article'
                 }
-                for article in articles
+                for article in articles[offset:offset + limit]
             ]
         
         # 搜索文档
@@ -76,7 +90,8 @@ class GlobalSearchView(APIView):
             documents = Document.objects.filter(
                 Q(description__icontains=keyword) |
                 Q(file__icontains=keyword)
-            ).select_related('author')[:limit]
+            ).select_related('author').order_by('-upload_time', '-pk')
+            results['document_count'] = documents.count()
             
             results['documents'] = [
                 {
@@ -88,15 +103,12 @@ class GlobalSearchView(APIView):
                     'upload_time': doc.upload_time,
                     'type': 'document'
                 }
-                for doc in documents
+                for doc in documents[offset:offset + limit]
             ]
         
-        # 计算总数
-        results['total_count'] = (
-            len(results['articles']) + 
-            len(results['documents'])
-        )
-        
+        results['total_count'] = results['article_count'] + results['document_count']
+        results['has_more'] = max(results['article_count'], results['document_count']) > offset + limit
+
         return Response(results)
 
 
@@ -105,7 +117,7 @@ class DashboardView(APIView):
     
     返回社区活跃度统计数据
     """
-    permission_classes = []  # 允许匿名访问
+    permission_classes = [IsAuthenticated]
     
     def get(self, request):
         """获取仪表盘统计数据
@@ -264,7 +276,7 @@ class AnalyticsView(APIView):
         
         # 权限检查：普通用户只能查看自己的数据
         if user_id:
-            user_id = int(user_id)
+            user_id = serializers.IntegerField(min_value=1, max_value=2**63 - 1).run_validation(user_id)
             if not request.user.is_staff and user_id != request.user.id:
                 return Response(
                     {'error': '无权限查看其他用户的数据'},
@@ -280,691 +292,137 @@ class AnalyticsView(APIView):
         }
         days = days_map.get(time_range, 30)
         
-        now = timezone.now()
-        start_date = now - timedelta(days=days)
-        compare_start = start_date - timedelta(days=days)
-        
-        # 如果指定了用户，返回该用户的数据
+        # “最近 N 天”包含今天，按站点时区从第一天的零点算起。
+        now = timezone.localtime()
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=days - 1)
+        previous = start - timedelta(days=days)
+
+        # 没有记录发布时间的旧数据沿用创建时间。
+        articles = Article.objects.filter(status='published').annotate(
+            posted=Coalesce('published_at', 'created_at')
+        )
+        comments = Comment.objects.filter(article__status='published')
         if user_id:
-            return self._get_user_analytics(user_id, start_date, now, compare_start, days)
-        
-        # 否则返回全局数据
-        return self._get_global_analytics(start_date, now, compare_start, days)
-    
-    def _get_global_analytics(self, start_date, end_date, compare_start, days):
-        """获取全局分析数据"""
-        # 统计卡片数据
-        current_articles = Article.objects.filter(
-            status='published',
-            created_at__gte=start_date
-        ).count()
-        previous_articles = Article.objects.filter(
-            status='published',
-            created_at__gte=compare_start,
-            created_at__lt=start_date
-        ).count()
-        
-        current_users = CustomUser.objects.filter(
-            date_joined__gte=start_date
-        ).count()
-        previous_users = CustomUser.objects.filter(
-            date_joined__gte=compare_start,
-            date_joined__lt=start_date
-        ).count()
-        
-        current_comments = Comment.objects.filter(
-            created__gte=start_date
-        ).count()
-        previous_comments = Comment.objects.filter(
-            created__gte=compare_start,
-            created__lt=start_date
-        ).count()
-        
-        # 浏览量统计
-        current_views = sum(
-            Article.objects.filter(
-                status='published',
-                created_at__gte=start_date
-            ).values_list('view_count', flat=True)
+            try:
+                user = CustomUser.objects.get(pk=user_id)
+            except CustomUser.DoesNotExist:
+                return Response({'error': '用户不存在'}, status=status.HTTP_404_NOT_FOUND)
+            articles = articles.filter(author=user)
+            comments = comments.filter(author=user)
+
+        period_articles = articles.filter(posted__range=(start, now))
+        period_comments = comments.filter(created__range=(start, now))
+        activity = self._activity(period_articles, period_comments, start.date(), now.date(), days)
+        stats = articles.aggregate(
+            article_count=Count('id'), view_count=Sum('view_count', default=0)
         )
-        previous_views = sum(
-            Article.objects.filter(
-                status='published',
-                created_at__gte=compare_start,
-                created_at__lt=start_date
-            ).values_list('view_count', flat=True)
-        )
-        
-        # 计算趋势百分比
-        def calculate_trend(current, previous):
-            if previous == 0:
-                return 100 if current > 0 else 0
-            return round(((current - previous) / previous) * 100, 1)
-        
-        stats = {
-            'article_count': Article.objects.filter(status='published').count(),
-            'article_trend': calculate_trend(current_articles, previous_articles),
-            'user_count': CustomUser.objects.count(),
-            'user_trend': calculate_trend(current_users, previous_users),
-            'comment_count': Comment.objects.count(),
-            'comment_trend': calculate_trend(current_comments, previous_comments),
-            'view_count': sum(Article.objects.filter(status='published').values_list('view_count', flat=True)),
-            'view_trend': calculate_trend(current_views, previous_views)
-        }
-        
-        # 文章发布趋势
-        article_trend_data = self._get_article_trend(start_date, end_date, days)
-        
-        # 分类分布
-        category_distribution = self._get_category_distribution()
-        
-        # 用户活跃度
-        user_activity = self._get_user_activity(start_date, end_date, days)
-        
-        # 热门文章排行
-        top_articles = self._get_top_articles()
-        
-        # 评论互动统计
-        comment_stats = self._get_comment_stats(start_date, end_date, days)
-        
-        # 用户贡献对比
-        user_comparison = self._get_user_comparison(start_date, end_date)
-        
-        # 标签词云
-        tag_cloud = self._get_tag_cloud()
-        
-        return Response({
+        stats['comment_count'] = comments.count()
+        top = list(articles.order_by('-view_count', '-pk').values_list('title', 'view_count')[:8])
+        result = {
             'stats': stats,
-            'article_trend': article_trend_data,
-            'category_distribution': category_distribution,
-            'user_activity': user_activity,
-            'top_articles': top_articles,
-            'comment_stats': comment_stats,
-            'user_comparison': user_comparison,
-            'tag_cloud': tag_cloud
-        })
-    
-    def _get_user_analytics(self, user_id, start_date, end_date, compare_start, days):
-        """获取指定用户的分析数据"""
-        try:
-            user = CustomUser.objects.get(id=user_id)
-        except CustomUser.DoesNotExist:
-            return Response(
-                {'error': '用户不存在'},
-                status=status.HTTP_404_NOT_FOUND
-            )
-        
-        from django.db.models import Sum
-        
-        # 用户统计数据
-        user_articles = Article.objects.filter(author=user, status='published')
-        user_comments = Comment.objects.filter(author=user)
-        
-        current_articles = user_articles.filter(created_at__gte=start_date).count()
-        current_comments = user_comments.filter(created__gte=start_date).count()
-        
-        # 用户文章总浏览量
-        total_views = sum(user_articles.values_list('view_count', flat=True))
-        
-        # 用户文章总点赞数
-        total_likes = sum(user_articles.values_list('like_count', flat=True))
-        
-        # 用户文章总字数
-        total_words = user_articles.aggregate(total=Sum('word_count'))['total'] or 0
-        
-        # 用户文章总收藏数
-        from articles.models import ArticleFavorite
-        total_favorites = ArticleFavorite.objects.filter(article__author=user).count()
-        
-        stats = {
-            'article_count': user_articles.count(),
-            'comment_count': user_comments.count(),
-            'view_count': total_views,
-            'like_count': total_likes,
-            'word_count': total_words,
-            'favorite_count': total_favorites,
-            'user_info': {
-                'id': user.id,
-                'username': user.username,
-                'avatar': user.avatar.url if user.avatar else None
-            }
-        }
-        
-        # 用户文章发布趋势
-        article_trend_data = self._get_user_article_trend(user, start_date, end_date, days)
-        
-        # 用户文章分类分布
-        category_distribution = self._get_user_category_distribution(user)
-        
-        # 用户活跃度（文章和评论）
-        user_activity = self._get_single_user_activity(user, start_date, end_date, days)
-        
-        # 用户热门文章
-        top_articles = self._get_user_top_articles(user)
-        
-        # 用户评论统计
-        comment_stats = self._get_user_comment_stats(user, start_date, end_date, days)
-        
-        return Response({
-            'stats': stats,
-            'article_trend': article_trend_data,
-            'category_distribution': category_distribution,
-            'user_activity': user_activity,
-            'top_articles': top_articles,
-            'comment_stats': comment_stats,
-            'is_user_analytics': True
-        })
-    
-    def _get_article_trend(self, start_date, end_date, days):
-        """获取文章发布趋势"""
-        articles = Article.objects.filter(
-            status='published',
-            created_at__gte=start_date,
-            created_at__lte=end_date
-        ).values('created_at')
-        
-        # 根据时间范围选择合适的分组粒度
-        if days > 90:
-            # 超过90天，按月统计
-            date_format = '%Y-%m'
-            display_format = '%Y-%m'
-        elif days > 30:
-            # 30-90天，按周统计
-            date_format = '%Y-W%W'
-            display_format = '%m-%d'
-        else:
-            # 30天以内，按天统计
-            date_format = '%Y-%m-%d'
-            display_format = '%m-%d'
-        
-        # 按选定粒度分组统计
-        date_counts = defaultdict(int)
-        for article in articles:
-            date_key = article['created_at'].strftime(date_format)
-            date_counts[date_key] += 1
-        
-        # 生成完整时间序列
-        dates = []
-        counts = []
-        
-        if days > 90:
-            # 按月生成
-            current = start_date.replace(day=1)
-            while current <= end_date:
-                date_key = current.strftime(date_format)
-                display_key = current.strftime('%Y-%m')
-                dates.append(display_key)
-                counts.append(date_counts.get(date_key, 0))
-                # 移动到下个月
-                if current.month == 12:
-                    current = current.replace(year=current.year + 1, month=1)
-                else:
-                    current = current.replace(month=current.month + 1)
-        else:
-            # 按天生成
-            current = start_date
-            while current <= end_date:
-                date_key = current.strftime(date_format)
-                display_key = current.strftime(display_format)
-                dates.append(display_key)
-                counts.append(date_counts.get(date_key, 0))
-                current += timedelta(days=1)
-        
-        return {
-            'dates': dates,
-            'counts': counts
-        }
-    
-    def _get_category_distribution(self):
-        """获取分类分布"""
-        categories = Category.objects.annotate(
-            article_count=Count('articles', filter=Q(articles__status='published'))
-        ).filter(article_count__gt=0).order_by('-article_count')[:10]
-        distribution = [
-            {
-                'name': category.title,
-                'value': category.article_count
-            }
-            for category in categories
-        ]
-        uncategorized_count = Article.objects.filter(
-            status='published',
-            category__isnull=True
-        ).count()
-        uncategorized_item = None
-        if uncategorized_count > 0:
-            uncategorized_item = {
-                'name': '未分类',
-                'value': uncategorized_count
-            }
-            distribution.append(uncategorized_item)
-        sorted_distribution = sorted(distribution, key=lambda item: item['value'], reverse=True)
-        top_distribution = sorted_distribution[:10]
-        if uncategorized_item and uncategorized_item not in top_distribution:
-            top_without_uncategorized = [item for item in sorted_distribution if item is not uncategorized_item][:9]
-            return top_without_uncategorized + [uncategorized_item]
-        return top_distribution
-    
-    def _get_user_activity(self, start_date, end_date, days):
-        """获取用户活跃度"""
-        # 根据时间范围选择合适的分组粒度
-        if days > 90:
-            date_format = '%Y-%m'
-            display_format = '%Y-%m'
-        elif days > 30:
-            date_format = '%Y-W%W'
-            display_format = '%m-%d'
-        else:
-            date_format = '%Y-%m-%d'
-            display_format = '%m-%d'
-        
-        # 按选定粒度分组统计
-        articles_by_date = defaultdict(int)
-        comments_by_date = defaultdict(int)
-        
-        articles = Article.objects.filter(
-            status='published',
-            created_at__gte=start_date,
-            created_at__lte=end_date
-        ).values('created_at')
-        
-        for article in articles:
-            date_key = article['created_at'].strftime(date_format)
-            articles_by_date[date_key] += 1
-        
-        comments = Comment.objects.filter(
-            created__gte=start_date,
-            created__lte=end_date
-        ).values('created')
-        
-        for comment in comments:
-            date_key = comment['created'].strftime(date_format)
-            comments_by_date[date_key] += 1
-        
-        # 生成完整时间序列
-        dates = []
-        article_counts = []
-        comment_counts = []
-        
-        if days > 90:
-            # 按月生成
-            current = start_date.replace(day=1)
-            while current <= end_date:
-                date_key = current.strftime(date_format)
-                display_key = current.strftime('%Y-%m')
-                dates.append(display_key)
-                article_counts.append(articles_by_date.get(date_key, 0))
-                comment_counts.append(comments_by_date.get(date_key, 0))
-                # 移动到下个月
-                if current.month == 12:
-                    current = current.replace(year=current.year + 1, month=1)
-                else:
-                    current = current.replace(month=current.month + 1)
-        else:
-            # 按天生成
-            current = start_date
-            while current <= end_date:
-                date_key = current.strftime(date_format)
-                display_key = current.strftime(display_format)
-                dates.append(display_key)
-                article_counts.append(articles_by_date.get(date_key, 0))
-                comment_counts.append(comments_by_date.get(date_key, 0))
-                current += timedelta(days=1)
-        
-        return {
-            'dates': dates,
-            'articles': article_counts,
-            'comments': comment_counts
-        }
-    
-    def _get_top_articles(self):
-        """获取热门文章排行"""
-        articles = Article.objects.filter(
-            status='published'
-        ).order_by('-view_count')[:8]
-        
-        return {
-            'titles': [article.title[:20] for article in articles],
-            'views': [article.view_count for article in articles]
-        }
-    
-    def _get_comment_stats(self, start_date, end_date, days):
-        """获取评论互动统计"""
-        # 根据时间范围选择合适的分组粒度
-        if days > 90:
-            date_format = '%Y-%m'
-            display_format = '%Y-%m'
-        elif days > 30:
-            date_format = '%Y-W%W'
-            display_format = '%m-%d'
-        else:
-            date_format = '%Y-%m-%d'
-            display_format = '%m-%d'
-        
-        comments = Comment.objects.filter(
-            created__gte=start_date,
-            created__lte=end_date
-        ).values('created')
-        
-        # 按选定粒度分组统计
-        date_counts = defaultdict(int)
-        for comment in comments:
-            date_key = comment['created'].strftime(date_format)
-            date_counts[date_key] += 1
-        
-        # 生成完整时间序列
-        dates = []
-        counts = []
-        
-        if days > 90:
-            # 按月生成
-            current = start_date.replace(day=1)
-            while current <= end_date:
-                date_key = current.strftime(date_format)
-                display_key = current.strftime('%Y-%m')
-                dates.append(display_key)
-                counts.append(date_counts.get(date_key, 0))
-                # 移动到下个月
-                if current.month == 12:
-                    current = current.replace(year=current.year + 1, month=1)
-                else:
-                    current = current.replace(month=current.month + 1)
-        else:
-            # 按天生成
-            current = start_date
-            while current <= end_date:
-                date_key = current.strftime(date_format)
-                display_key = current.strftime(display_format)
-                dates.append(display_key)
-                counts.append(date_counts.get(date_key, 0))
-                current += timedelta(days=1)
-        
-        return {
-            'dates': dates,
-            'counts': counts
+            'article_trend': {'dates': activity['dates'], 'counts': activity['articles']},
+            'comment_stats': {'dates': activity['dates'], 'counts': activity['comments']},
+            'user_activity': activity,
+            'category_distribution': self._category_distribution(articles),
+            'top_articles': {'titles': [title[:20] for title, _ in top], 'views': [views for _, views in top]},
         }
 
-    
-    def _get_user_article_trend(self, user, start_date, end_date, days):
-        """获取用户文章发布趋势"""
-        articles = Article.objects.filter(
-            author=user,
-            status='published',
-            created_at__gte=start_date,
-            created_at__lte=end_date
-        ).values('created_at')
-        
-        # 根据时间范围选择合适的分组粒度
-        if days > 90:
-            date_format = '%Y-%m'
-            display_format = '%Y-%m'
-        elif days > 30:
-            date_format = '%Y-W%W'
-            display_format = '%m-%d'
-        else:
-            date_format = '%Y-%m-%d'
-            display_format = '%m-%d'
-        
-        date_counts = defaultdict(int)
-        for article in articles:
-            date_key = article['created_at'].strftime(date_format)
-            date_counts[date_key] += 1
-        
-        # 生成完整时间序列
-        dates = []
-        counts = []
-        
-        if days > 90:
-            # 按月生成
-            current = start_date.replace(day=1)
-            while current <= end_date:
-                date_key = current.strftime(date_format)
-                display_key = current.strftime('%Y-%m')
-                dates.append(display_key)
-                counts.append(date_counts.get(date_key, 0))
-                # 移动到下个月
-                if current.month == 12:
-                    current = current.replace(year=current.year + 1, month=1)
-                else:
-                    current = current.replace(month=current.month + 1)
-        else:
-            # 按天生成
-            current = start_date
-            while current <= end_date:
-                date_key = current.strftime(date_format)
-                display_key = current.strftime(display_format)
-                dates.append(display_key)
-                counts.append(date_counts.get(date_key, 0))
-                current += timedelta(days=1)
-        
-        return {
-            'dates': dates,
-            'counts': counts
-        }
-    
-    def _get_user_category_distribution(self, user):
-        """获取用户文章分类分布"""
-        categories = Category.objects.annotate(
-            article_count=Count('articles', filter=Q(
-                articles__status='published',
-                articles__author=user
+        if user_id:
+            stats.update(articles.aggregate(
+                like_count=Sum('like_count', default=0), word_count=Sum('word_count', default=0)
             ))
-        ).filter(article_count__gt=0).order_by('-article_count')[:10]
+            stats['favorite_count'] = ArticleFavorite.objects.filter(article__in=articles).count()
+            stats['user_info'] = {
+                'id': user.pk, 'username': user.username,
+                'avatar': user.avatar.url if user.avatar else None,
+            }
+            result['is_user_analytics'] = True
+        else:
+            prior = articles.filter(posted__gte=previous, posted__lt=start).aggregate(
+                articles=Count('pk'), views=Sum('view_count', default=0)
+            )
+            users = CustomUser.objects.aggregate(
+                total=Count('pk'), current=Count('pk', filter=Q(date_joined__range=(start, now))),
+                previous=Count('pk', filter=Q(date_joined__gte=previous, date_joined__lt=start))
+            )
+            stats.update({
+                'user_count': users['total'],
+                'user_trend': self._trend(users['current'], users['previous']),
+                'article_trend': self._trend(sum(activity['articles']), prior['articles']),
+                'comment_trend': self._trend(
+                    sum(activity['comments']), comments.filter(created__gte=previous, created__lt=start).count()
+                ),
+                'view_trend': self._trend(
+                    period_articles.aggregate(total=Sum('view_count', default=0))['total'], prior['views']
+                ),
+            })
+            result['user_comparison'] = self._user_comparison(period_articles)
+            result['tag_cloud'] = self._get_tag_cloud()
+
+        return Response(result)
+
+    @staticmethod
+    def _trend(current, previous):
+        if not previous:
+            return 100 if current else 0
+        return round((current - previous) / previous * 100, 1)
+
+    @staticmethod
+    def _activity(articles, comments, start, end, days):
+        """所有图表共用同一组日期。每个自然周或月份只输出一次。"""
+        def bucket(day):
+            if days > 90:
+                return day.replace(day=1)
+            if days > 30:
+                return day - timedelta(days=day.weekday())
+            return day
+
+        def counts_by_period(queryset, field):
+            rows = queryset.order_by().values(day=TruncDate(field)).annotate(total=Count('pk'))
+            totals = Counter()
+            for row in rows:
+                totals[bucket(row['day'])] += row['total']
+            return totals
+
+        article_counts = counts_by_period(articles, 'posted')
+        comment_counts = counts_by_period(comments, 'created')
+        periods = list(dict.fromkeys(bucket(start + timedelta(days=i)) for i in range((end - start).days + 1)))
+        return {
+            'dates': [max(start, day).strftime('%Y-%m' if days > 90 else '%m-%d') for day in periods],
+            'articles': [article_counts[day] for day in periods],
+            'comments': [comment_counts[day] for day in periods],
+        }
+
+    @staticmethod
+    def _category_distribution(articles):
+        rows = articles.order_by().values('category_id', 'category__title').annotate(
+            total=Count('pk')
+        ).order_by('-total', 'category_id')
         distribution = [
-            {
-                'name': category.title,
-                'value': category.article_count
-            }
-            for category in categories
+            {'name': row['category__title'] or '未分类', 'value': row['total']} for row in rows
         ]
-        uncategorized_count = Article.objects.filter(
-            status='published',
-            author=user,
-            category__isnull=True
-        ).count()
-        uncategorized_item = None
-        if uncategorized_count > 0:
-            uncategorized_item = {
-                'name': '未分类',
-                'value': uncategorized_count
-            }
-            distribution.append(uncategorized_item)
-        sorted_distribution = sorted(distribution, key=lambda item: item['value'], reverse=True)
-        top_distribution = sorted_distribution[:10]
-        if uncategorized_item and uncategorized_item not in top_distribution:
-            top_without_uncategorized = [item for item in sorted_distribution if item is not uncategorized_item][:9]
-            return top_without_uncategorized + [uncategorized_item]
-        return top_distribution
-    
-    def _get_single_user_activity(self, user, start_date, end_date, days):
-        """获取单个用户的活跃度"""
-        # 根据时间范围选择合适的分组粒度
-        if days > 90:
-            date_format = '%Y-%m'
-            display_format = '%Y-%m'
-        elif days > 30:
-            date_format = '%Y-W%W'
-            display_format = '%m-%d'
-        else:
-            date_format = '%Y-%m-%d'
-            display_format = '%m-%d'
-        
-        articles_by_date = defaultdict(int)
-        comments_by_date = defaultdict(int)
-        
-        articles = Article.objects.filter(
-            author=user,
-            status='published',
-            created_at__gte=start_date,
-            created_at__lte=end_date
-        ).values('created_at')
-        
-        for article in articles:
-            date_key = article['created_at'].strftime(date_format)
-            articles_by_date[date_key] += 1
-        
-        comments = Comment.objects.filter(
-            author=user,
-            created__gte=start_date,
-            created__lte=end_date
-        ).values('created')
-        
-        for comment in comments:
-            date_key = comment['created'].strftime(date_format)
-            comments_by_date[date_key] += 1
-        
-        # 生成完整时间序列
-        dates = []
-        article_counts = []
-        comment_counts = []
-        
-        if days > 90:
-            # 按月生成
-            current = start_date.replace(day=1)
-            while current <= end_date:
-                date_key = current.strftime(date_format)
-                display_key = current.strftime('%Y-%m')
-                dates.append(display_key)
-                article_counts.append(articles_by_date.get(date_key, 0))
-                comment_counts.append(comments_by_date.get(date_key, 0))
-                # 移动到下个月
-                if current.month == 12:
-                    current = current.replace(year=current.year + 1, month=1)
-                else:
-                    current = current.replace(month=current.month + 1)
-        else:
-            # 按天生成
-            current = start_date
-            while current <= end_date:
-                date_key = current.strftime(date_format)
-                display_key = current.strftime(display_format)
-                dates.append(display_key)
-                article_counts.append(articles_by_date.get(date_key, 0))
-                comment_counts.append(comments_by_date.get(date_key, 0))
-                current += timedelta(days=1)
-        
+        # 只显示前十类，保留未分类项。
+        for item in distribution[10:]:
+            if item['name'] == '未分类':
+                return distribution[:9] + [item]
+        return distribution[:10]
+
+    @staticmethod
+    def _user_comparison(articles):
+        users = list(articles.values('author_id', 'author__username').annotate(
+            article_count=Count('pk'), words=Sum('word_count', default=0)
+        ).order_by('-article_count', 'author_id')[:10])
         return {
-            'dates': dates,
-            'articles': article_counts,
-            'comments': comment_counts
+            'usernames': [user['author__username'] for user in users],
+            'article_counts': [user['article_count'] for user in users],
+            'word_counts': [user['words'] for user in users],
         }
-    
-    def _get_user_top_articles(self, user):
-        """获取用户热门文章排行"""
-        articles = Article.objects.filter(
-            author=user,
-            status='published'
-        ).order_by('-view_count')[:8]
-        
-        return {
-            'titles': [article.title[:20] for article in articles],
-            'views': [article.view_count for article in articles]
-        }
-    
-    def _get_user_comment_stats(self, user, start_date, end_date, days):
-        """获取用户评论统计"""
-        # 根据时间范围选择合适的分组粒度
-        if days > 90:
-            date_format = '%Y-%m'
-            display_format = '%Y-%m'
-        elif days > 30:
-            date_format = '%Y-W%W'
-            display_format = '%m-%d'
-        else:
-            date_format = '%Y-%m-%d'
-            display_format = '%m-%d'
-        
-        comments = Comment.objects.filter(
-            author=user,
-            created__gte=start_date,
-            created__lte=end_date
-        ).values('created')
-        
-        date_counts = defaultdict(int)
-        for comment in comments:
-            date_key = comment['created'].strftime(date_format)
-            date_counts[date_key] += 1
-        
-        # 生成完整时间序列
-        dates = []
-        counts = []
-        
-        if days > 90:
-            # 按月生成
-            current = start_date.replace(day=1)
-            while current <= end_date:
-                date_key = current.strftime(date_format)
-                display_key = current.strftime('%Y-%m')
-                dates.append(display_key)
-                counts.append(date_counts.get(date_key, 0))
-                # 移动到下个月
-                if current.month == 12:
-                    current = current.replace(year=current.year + 1, month=1)
-                else:
-                    current = current.replace(month=current.month + 1)
-        else:
-            # 按天生成
-            current = start_date
-            while current <= end_date:
-                date_key = current.strftime(date_format)
-                display_key = current.strftime(display_format)
-                dates.append(display_key)
-                counts.append(date_counts.get(date_key, 0))
-                current += timedelta(days=1)
-        
-        return {
-            'dates': dates,
-            'counts': counts
-        }
-    
-    def _get_user_comparison(self, start_date, end_date):
-        """获取用户贡献对比数据
-        
-        返回 TOP 10 活跃用户的文章数量和总字数对比
-        """
-        from django.db.models import Sum
-        
-        # 获取所有用户的文章统计数据
-        users = CustomUser.objects.annotate(
-            article_count=Count('articles', filter=Q(
-                articles__status='published',
-                articles__created_at__gte=start_date,
-                articles__created_at__lte=end_date
-            ))
-        ).filter(
-            article_count__gt=0
-        ).order_by('-article_count')[:10]
-        
-        usernames = []
-        article_counts = []
-        word_counts = []
-        
-        for user in users:
-            # 计算该用户在时间范围内的文章总字数
-            total_words = Article.objects.filter(
-                author=user,
-                status='published',
-                created_at__gte=start_date,
-                created_at__lte=end_date
-            ).aggregate(total=Sum('word_count'))['total'] or 0
-            
-            usernames.append(user.username)
-            article_counts.append(user.article_count)
-            word_counts.append(total_words)
-        
-        return {
-            'usernames': usernames,
-            'article_counts': article_counts,
-            'word_counts': word_counts
-        }
-    
+
     def _get_tag_cloud(self):
         """获取标签词云数据
         
         返回所有标签及其使用频率
         """
-        from articles.models import Tag
-        
         # 统计每个标签被使用的次数
         tags = Tag.objects.annotate(
             article_count=Count('articles', filter=Q(articles__status='published'))

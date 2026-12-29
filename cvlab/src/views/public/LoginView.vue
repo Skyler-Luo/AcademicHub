@@ -54,7 +54,10 @@
 
             <!-- 右侧登录表单 -->
             <div class="login-section">
-                <div class="login-card">
+                <div v-if="$route.name === 'resetPassword'" class="login-card">
+                    <PasswordResetForm :key="$route.hash" />
+                </div>
+                <div v-else class="login-card">
                     <div class="login-header">
                         <h2 class="login-title">{{ $t('login.title') }}</h2>
                         <p class="login-subtitle">{{ $t('login.subtitle') }}</p>
@@ -67,23 +70,23 @@
                         <el-form-item prop="username" class="form-item">
                             <label class="input-label">{{ $t('login.username') }}</label>
                             <el-input v-model="loginForm.username" :placeholder="$t('login.usernamePlaceholder') || '请输入用户名'" 
-                                prefix-icon="User" size="large" autocomplete="username" class="custom-input" @keyup.enter="handleLogin" />
+                                :prefix-icon="User" size="large" autocomplete="username" class="custom-input" />
                         </el-form-item>
 
                         <el-form-item prop="password" class="form-item">
                             <label class="input-label">{{ $t('login.password') }}</label>
                             <el-input v-model="loginForm.password" :placeholder="$t('login.passwordPlaceholder') || '请输入密码'" 
-                                prefix-icon="Lock" type="password" size="large" show-password 
-                                autocomplete="current-password" class="custom-input" @keyup.enter="handleLogin" />
+                                :prefix-icon="Lock" type="password" size="large" show-password
+                                autocomplete="current-password" class="custom-input" />
                         </el-form-item>
 
                         <div class="login-options">
                             <el-checkbox v-model="loginForm.remember">{{ $t('login.rememberMe') }}</el-checkbox>
-                            <el-link type="primary" :underline="false" class="forgot-link">{{ $t('login.forgotPassword') }}</el-link>
+                            <el-link type="primary" :underline="false" class="forgot-link" @click="router.push({ name: 'resetPassword' })">{{ $t('login.forgotPassword') }}</el-link>
                         </div>
 
                         <el-form-item class="submit-item">
-                            <el-button type="primary" :loading="authStore.loading" class="login-btn" @click="handleLogin" native-type="submit">
+                            <el-button type="primary" :loading="authStore.loading" class="login-btn" native-type="submit">
                                 {{ $t('login.signIn') }}
                             </el-button>
                         </el-form-item>
@@ -106,7 +109,9 @@
 import { ref, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { Lock, User } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/store/auth'
+import PasswordResetForm from '@/components/common/PasswordResetForm.vue'
 
 const router = useRouter()
 const formRef = ref(null)
@@ -120,20 +125,18 @@ const loginForm = reactive({
 
 const rules = reactive({
     username: [
-        { required: true, message: '请输入用户名', trigger: 'blur' },
-        { min: 3, max: 20, message: '用户名长度应为3-20个字符', trigger: 'blur' }
+        { required: true, message: '请输入用户名', trigger: 'blur' }
     ],
     password: [
-        { required: true, message: '请输入密码', trigger: 'blur' },
-        { min: 6, message: '密码长度应不少于6个字符', trigger: 'blur' }
+        { required: true, message: '请输入密码', trigger: 'blur' }
     ]
 })
 
 const handleLogin = async () => {
-    if (!formRef.value) return
+    if (!formRef.value || authStore.loading) return
 
     await formRef.value.validate(async (valid) => {
-        if (valid) {
+        if (valid && !authStore.loading) {
             const success = await authStore.login({
                 username: loginForm.username,
                 password: loginForm.password,

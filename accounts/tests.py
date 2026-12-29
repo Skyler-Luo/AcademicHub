@@ -1,4 +1,11 @@
+from io import BytesIO
+from tempfile import TemporaryDirectory
+
+from PIL import Image
 from django.contrib.auth import get_user_model
+from django.core import mail
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 from rest_framework.test import APITestCase, APIClient
@@ -25,6 +32,71 @@ class UserAuthenticationTests(APITestCase):
         # 获取JWT token
         refresh = RefreshToken.for_user(self.user)
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
+
+    @override_settings(FRONTEND_URL='https://hub.example.com',
+                       EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+    def test_recovery_requires_an_object(self):
+        response = APIClient().post(reverse('request-password-reset'), [], format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_dotted_username_profile_and_optional_email(self):
+        response = self.client.post('/api/accounts/register/', {
+            'username': 'first.last', 'password': 'Demo-registration-47', 'email': 'person@example.com'
+        })
+        self.assertEqual(response.status_code, 201)
+        self.assertNotIn('email', response.data)
+        user = CustomUser.objects.get(username='first.last')
+        self.assertEqual(user.email, 'person@example.com')
+        url = reverse('user-info', args=[user.username])
+        self.assertEqual(self.client.patch(url, {'bio': 'other'}).status_code, 403)
+        self.client.force_authenticate(user)
+        self.assertEqual(self.client.patch(url, {'bio': 'updated'}).data['bio'], 'updated')
+
+    @override_settings(FRONTEND_URL='https://hub.example.com',
+                       EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+    def test_password_recovery_once_and_old_session_revoked(self):
+        old_refresh = str(RefreshToken.for_user(self.user))
+        request_url = reverse('request-password-reset')
+        confirm_url = reverse('confirm-password-reset')
+        recovery = APIClient()
+        wrong = recovery.post(request_url, {'username': 'other', 'email': self.user.email})
+        self.assertEqual(len(mail.outbox), 0)
+        correct = recovery.post(request_url, {'username': self.user.username, 'email': self.user.email})
+        self.assertEqual((correct.status_code, correct.data), (200, wrong.data))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, [self.user.email])
+        link = next(line for line in mail.outbox[0].body.splitlines() if line.startswith('https://'))
+        self.assertTrue(link.startswith('https://hub.example.com/reset-password#'))
+        uid, token = link.split('#')[1].split('/')
+        password = 'A-long-passphrase-453!'
+        params = dict(uid=uid, token=token, new_password1=password, new_password2=password)
+        self.assertEqual(recovery.post(confirm_url, {**params, 'new_password2': 'bad'}).status_code, 400)
+        self.assertEqual(recovery.post(confirm_url, params).status_code, 204)
+        self.assertEqual(recovery.post(confirm_url, params).status_code, 400)
+        self.assertEqual(self.client.get('/api/accounts/profile/').status_code, 401)
+        self.assertEqual(recovery.post('/api/token/refresh/', {'refresh': old_refresh}).status_code, 401)
+        self.assertEqual(recovery.post('/api/token/', {
+            'username': self.user.username, 'password': password
+        }).status_code, 200)
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.dummy.EmailBackend')
+    def test_password_recovery_disabled_without_email_service(self):
+        result = self.client.post(reverse('request-password-reset'), {
+            'username': self.user.username, 'email': self.user.email
+        })
+        self.assertEqual(result.data, {'enabled': False})
+
+    def test_anonymous_account_actions_require_login(self):
+        self.client.credentials()
+        for url in ('/api/accounts/profile/', '/api/accounts/users/profile/',
+                    reverse('admin-api'), reverse('user-sorted')):
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 401)
+        response = self.client.post(reverse('user-change-password'), {
+            'old_password': 'oldPassword', 'new_password': 'newPassword'
+        })
+        self.assertEqual(response.status_code, 401)
 
     def test_valid_login(self):
         """测试有效用户名密码登录"""
@@ -89,7 +161,10 @@ class UserAuthenticationTests(APITestCase):
 
     def test_avatar_upload(self):
         """测试用户头像上传功能"""
-        with open('media/avatars/7CE9E68139FF8B4F66CE28DDD6B0D16F.jpg', 'rb') as avatar:
+        image = BytesIO()
+        Image.new('RGB', (8, 8)).save(image, format='PNG')
+        avatar = SimpleUploadedFile('avatar.png', image.getvalue(), content_type='image/png')
+        with TemporaryDirectory() as media, self.settings(MEDIA_ROOT=media):
             response = self.client.patch(
                 reverse('user-info', kwargs={'username': self.user.username}),
                 {'avatar': avatar},
@@ -205,7 +280,3 @@ class ChangePasswordPropertyTests(HypothesisTestCase):
         # 验证密码已被修改
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password(new_password))
-        
-        # 重置密码以便下一次测试
-        self.user.set_password('Testpass123!')
-        self.user.save()

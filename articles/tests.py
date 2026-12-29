@@ -55,6 +55,22 @@ class ArticleTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(Article.objects.count(), 2)
 
+    def test_full_summary_draft_and_lightweight_edit_detail(self):
+        data = {'title': 'Draft', 'summary': '摘' * 200, 'body': 'body', 'status': 'draft'}
+        response = self.client.post(reverse('article-list'), data, format='json')
+        self.assertEqual(response.status_code, 201)
+        pk = response.data['id']
+        detail = reverse('article-detail', args=[pk])
+        draft = self.client.get(detail + 'info/', {'include_comments': 'false'})
+        self.assertEqual(draft.status_code, 200)
+        self.assertNotIn('comments', draft.data)
+        self.assertEqual(draft.data['summary'], data['summary'])
+        self.assertEqual(Article.objects.get(pk=pk).view_count, 0)
+        self.assertEqual(self.client.patch(detail, {'summary': '摘' * 201}).status_code, 400)
+        self.assertEqual(self.client.patch(detail, {'status': 'published'}).status_code, 200)
+        self.assertIn('comments', self.client.get(detail).data)
+        self.assertEqual(Article.objects.filter(title='Draft').count(), 1)
+
     def test_get_article_list(self):
         """测试获取文章列表"""
         url = reverse('article-list')
@@ -107,6 +123,37 @@ class ArticleTests(APITestCase):
         data = {'title': '尝试修改'}
         response = self.client.patch(url, data, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+        legacy = reverse('article-update-info', args=[self.article.pk])
+        self.assertEqual(self.client.put(legacy, data, format='json').status_code, 403)
+        self.article.refresh_from_db()
+        self.assertEqual(self.article.title, '测试文章')
+
+    def test_draft_visibility(self):
+        author = CustomUser.objects.create_user(username='draft_author')
+        draft = Article.objects.create(title='草稿', body='内容', author=author, category=self.category)
+        detail = reverse('article-detail', args=[draft.pk])
+        self.client.credentials()
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        rows = self.client.get(reverse('article-list')).data['results']
+        self.assertEqual([row['id'] for row in rows], [self.article.pk])
+        self.assertFalse(rows[0]['is_liked'])
+        category = self.client.get(reverse('category-detail', args=[self.category.pk]))
+        self.assertEqual([row['title'] for row in category.data['articles']], ['测试文章'])
+        self.client.force_authenticate(CustomUser.objects.create_user(username='reader'))
+        self.assertEqual(self.client.get(detail).status_code, 404)
+        self.client.force_authenticate(author)
+        self.assertEqual(self.client.get(detail).status_code, 200)
+
+    def test_tags_are_created_only_on_valid_submission(self):
+        url = reverse('article-list')
+        data = {'title': '', 'body': '内容', 'tags': ['新标签', '新标签']}
+        self.assertEqual(self.client.post(url, data, format='json').status_code, 400)
+        self.assertFalse(Tag.objects.filter(text='新标签').exists())
+        data['title'] = '标题'
+        response = self.client.post(url, data, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.data['tags'], ['新标签'])
 
     def test_like_article(self):
         """测试点赞文章 API"""
@@ -171,6 +218,34 @@ class ArticleTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         for article in response.data['results']:
             self.assertEqual(article['status'], 'draft')
+
+    def test_removing_favorite_is_idempotent(self):
+        endpoint = reverse('article-favorite', args=[self.article.id])
+        self.assertTrue(self.client.post(endpoint).data['favorited'])
+        for _ in range(2):
+            self.assertFalse(self.client.delete(endpoint).data['favorited'])
+        self.assertEqual(self.client.get(reverse('article-favorites')).data['count'], 0)
+
+    def test_list_counts_and_user_flags_are_loaded_together(self):
+        from comments.models import Comment
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        self.client.post(reverse('article-favorite', args=[self.article.id]))
+        self.client.post(reverse('article-like', args=[self.article.id]))
+        for n in range(2):
+            Comment.objects.create(author=self.user, article=self.article, content=f'Comment {n}')
+        with CaptureQueriesContext(connection) as initial:
+            item = self.client.get(reverse('article-list')).data['results'][0]
+        self.assertEqual((item['comment_count'], item['favorite_count']), (2, 1))
+        self.assertTrue(item['is_liked'] and item['is_favorited'])
+        for n in range(6):
+            Article.objects.create(author=self.user, title=f'Paper {n}', body='Test', status='published')
+        with CaptureQueriesContext(connection) as larger:
+            rows = self.client.get(reverse('article-list')).data['results']
+        self.assertEqual(len(rows), 7)
+        self.assertLessEqual(len(larger), len(initial))
+        self.assertFalse(rows[0]['is_liked'] or rows[0]['is_favorited'])
 
     def test_favorites_list(self):
         """测试获取收藏列表 API"""
@@ -556,9 +631,9 @@ class ArticlePaginationPropertyTests(HypothesisTestCase):
         Article.objects.all().delete()
         # 设置认证
         from rest_framework.test import APIClient
-        self.client = APIClient()
+        self.api_client = APIClient()
         refresh = RefreshToken.for_user(self.user)
-        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
+        self.api_client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
     
     @given(num_articles=st.integers(min_value=0, max_value=30))
     @settings(max_examples=100, deadline=None)
@@ -583,7 +658,7 @@ class ArticlePaginationPropertyTests(HypothesisTestCase):
         
         # 请求文章列表，使用 author 筛选确保只获取当前测试创建的文章
         url = reverse('article-list')
-        response = self.client.get(url, {
+        response = self.api_client.get(url, {
             'status': 'published',
             'author': self.user.id
         })
@@ -640,9 +715,9 @@ class ArticleFormValidationPropertyTests(HypothesisTestCase):
         Article.objects.filter(author=self.user).delete()
         # 设置认证
         from rest_framework.test import APIClient
-        self.client = APIClient()
+        self.api_client = APIClient()
         refresh = RefreshToken.for_user(self.user)
-        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
+        self.api_client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
     
     @given(
         title=st.text(alphabet=st.characters(blacklist_categories=['Cs', 'Cc']), min_size=1, max_size=100).filter(lambda x: x.strip()),
@@ -783,7 +858,7 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
         Article.objects.filter(author__in=[self.author, self.other_user, self.admin]).delete()
         # 设置 API 客户端
         from rest_framework.test import APIClient
-        self.client = APIClient()
+        self.api_client = APIClient()
     
     @given(
         title=st.text(alphabet=st.characters(blacklist_categories=['Cs', 'Cc']), min_size=1, max_size=50).filter(lambda x: x.strip()),
@@ -806,25 +881,25 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
         
         # 使用作者身份
         refresh = RefreshToken.for_user(self.author)
-        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
+        self.api_client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
         
         # 尝试编辑
         url = reverse('article-detail', args=[article.id])
-        response = self.client.patch(url, {'title': new_title[:100]}, format='json')
+        response = self.api_client.patch(url, {'title': new_title[:100]}, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_200_OK,
             f"作者应能编辑自己的文章，但返回了 {response.status_code}")
         
         # 验证修改成功
         article.refresh_from_db()
-        self.assertEqual(article.title, new_title[:100])
+        self.assertEqual(article.title, new_title[:100].strip())
         
         # 清理
         article.delete()
     
     @given(
         title=st.text(min_size=1, max_size=50).filter(lambda x: x.strip()),
-        new_title=st.text(min_size=1, max_size=50).filter(lambda x: x.strip())
+        new_title=st.text(min_size=1, max_size=50).filter(lambda x: x.strip() and '\x00' not in x)
     )
     @settings(max_examples=100, deadline=None)
     def test_non_author_cannot_edit(self, title, new_title):
@@ -843,11 +918,11 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
         
         # 使用其他用户身份
         refresh = RefreshToken.for_user(self.other_user)
-        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
+        self.api_client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
         
         # 尝试编辑
         url = reverse('article-detail', args=[article.id])
-        response = self.client.patch(url, {'title': new_title[:100]}, format='json')
+        response = self.api_client.patch(url, {'title': new_title[:100]}, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN,
             f"非作者应收到 403 错误，但返回了 {response.status_code}")
@@ -861,7 +936,7 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
     
     @given(
         title=st.text(min_size=1, max_size=50).filter(lambda x: x.strip()),
-        new_title=st.text(min_size=1, max_size=50).filter(lambda x: x.strip())
+        new_title=st.text(min_size=1, max_size=50).filter(lambda x: x.strip() and '\x00' not in x)
     )
     @settings(max_examples=100, deadline=None)
     def test_admin_can_edit(self, title, new_title):
@@ -880,18 +955,18 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
         
         # 使用管理员身份
         refresh = RefreshToken.for_user(self.admin)
-        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
+        self.api_client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
         
         # 尝试编辑
         url = reverse('article-detail', args=[article.id])
-        response = self.client.patch(url, {'title': new_title[:100]}, format='json')
+        response = self.api_client.patch(url, {'title': new_title[:100]}, format='json')
         
         self.assertEqual(response.status_code, status.HTTP_200_OK,
             f"管理员应能编辑任何文章，但返回了 {response.status_code}")
         
         # 验证修改成功
         article.refresh_from_db()
-        self.assertEqual(article.title, new_title[:100])
+        self.assertEqual(article.title, new_title[:100].strip())
         
         # 清理
         article.delete()
@@ -915,11 +990,11 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
         
         # 使用作者身份
         refresh = RefreshToken.for_user(self.author)
-        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
+        self.api_client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
         
         # 尝试删除
         url = reverse('article-detail', args=[article_id])
-        response = self.client.delete(url)
+        response = self.api_client.delete(url)
         
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT,
             f"作者应能删除自己的文章，但返回了 {response.status_code}")
@@ -946,11 +1021,11 @@ class ArticlePermissionPropertyTests(HypothesisTestCase):
         
         # 使用其他用户身份
         refresh = RefreshToken.for_user(self.other_user)
-        self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
+        self.api_client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
         
         # 尝试删除
         url = reverse('article-detail', args=[article_id])
-        response = self.client.delete(url)
+        response = self.api_client.delete(url)
         
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN,
             f"非作者应收到 403 错误，但返回了 {response.status_code}")
@@ -1196,6 +1271,14 @@ class ArticleImageUploadTests(APITestCase):
         
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertIn('detail', response.data)
+
+    def test_reject_invalid_image_content(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        for route, field in [('article-upload-image', 'image'), ('coverimage-list', 'file')]:
+            file = SimpleUploadedFile('photo.jpg', b'not an image', content_type='image/jpeg')
+            response = self.client.post(reverse(route), {field: file}, format='multipart')
+            self.assertEqual(response.status_code, 400)
 
     def test_upload_large_image(self):
         """测试上传超大图片应失败"""

@@ -1,7 +1,6 @@
 from django.db import models
 from django.utils import timezone
 from accounts.models import CustomUser
-import re
 
 
 class Notification(models.Model):
@@ -50,7 +49,7 @@ class Notification(models.Model):
     def mark_as_read(self):
         """标记通知为已读"""
         self.is_read = True
-        self.save()
+        self.save(update_fields=['is_read'])
 
     @classmethod
     def mark_multiple_as_read(cls, user):
@@ -73,49 +72,24 @@ class Announcement(models.Model):
         return self.title
 
     def send_notification(self):
-        """发送公告通知给所有用户"""
-        users = CustomUser.objects.all()
-        notifications = [
-            Notification(
-                user=user,
-                content=f"系统公告：{self.title} - {self.content}",
-                notification_type='announcement'
-            )
-            for user in users
-        ]
-        Notification.objects.bulk_create(notifications)
+        """发送公告通知给所有用户。"""
+        from .utils import bulk_create_and_push_notifications
+
+        bulk_create_and_push_notifications([
+            dict(user=user, content=f"系统公告：{self.title} - {self.content}",
+                 notification_type='announcement')
+            for user in CustomUser.objects.filter(is_active=True)
+        ])
 
     def send_announcement_with_mentions(self):
-        """检查公告中是否有@用户或者@all，发送通知"""
-        users = CustomUser.objects.all()
-        notifications = []
+        """同一公告只向每位收件人推送一次。"""
+        from .utils import bulk_create_and_push_notifications, extract_mentions
 
-        # 如果公告内容包含@all，发送通知给所有用户
-        if '@all' in self.content:
-            notifications.extend([
-                Notification(
-                    user=user,
-                    content=f"系统公告：{self.title} - {self.content}",
-                    notification_type='announcement'
-                )
-                for user in users
-            ])
-
-        # 检查公告中是否有@提及用户
-        mentions = re.findall(r'@(\w+)', self.content)
-        for mention in mentions:
-            if mention != 'all':
-                try:
-                    user = CustomUser.objects.get(username=mention)
-                    notifications.append(
-                        Notification(
-                            user=user,
-                            content=f"您被@了：{self.content} (被 {mention} 提及)",
-                            notification_type='mention'
-                        )
-                    )
-                except CustomUser.DoesNotExist:
-                    pass  # 如果用户不存在，忽略
-
-        # 批量创建通知
-        Notification.objects.bulk_create(notifications)
+        mentions = extract_mentions(self.content)
+        if 'all' in mentions:
+            self.send_notification()
+            return
+        bulk_create_and_push_notifications([
+            dict(user=user, content=f"您被@了：{self.content}", notification_type='mention')
+            for user in CustomUser.objects.filter(is_active=True, username__in=mentions)
+        ])

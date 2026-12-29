@@ -18,5 +18,6 @@ class AnnouncementAdmin(admin.ModelAdmin):
     search_fields = ['title', 'content']
 
     def save_model(self, request, obj, form, change):
-        obj.send_announcement_with_mentions()  # 当公告保存时，发送通知
         super().save_model(request, obj, form, change)
+        if not change:
+            obj.send_announcement_with_mentions()

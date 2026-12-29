@@ -3,6 +3,7 @@
  * 提供日程事件和事件类型的 CRUD 操作
  */
 import { apiClient, parsePaginatedResponse, buildQueryParams } from './api'
+import { fetchAllPages } from './pagination'
 
 /**
  * 获取事件列表
@@ -15,11 +16,12 @@ import { apiClient, parsePaginatedResponse, buildQueryParams } from './api'
  * @returns {Promise<Object>} 分页事件列表
  */
 export async function getEvents(options = {}) {
-  const { startDate, endDate, eventType, page = 1, pageSize = 50 } = options
+  const { startDate, endDate, eventType, overlap, page = 1, pageSize = 50 } = options
   const params = buildQueryParams({
     start_date: startDate,
     end_date: endDate,
     event_type: eventType,
+    overlap,
     page,
     page_size: pageSize
   })
@@ -85,7 +87,17 @@ export async function getMonthEvents(year, month) {
   const lastDay = new Date(year, month, 0).getDate()
   const endDate = `${year}-${String(month).padStart(2, '0')}-${lastDay}`
   
-  return getEvents({ startDate, endDate, pageSize: 100 })
+  return fetchAllPages(page => getEvents({ startDate, endDate, overlap: true, page, pageSize: 100 }))
+}
+
+// 按本地日期处理跨日事件，避免把恰好在午夜结束的日程多显示一天。
+export function eventsOnDate(events, date) {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+  const next = new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime()
+  return events.filter(event => {
+    const from = Date.parse(event.start_time)
+    return from < next && (from >= start || Date.parse(event.end_time) > start)
+  })
 }
 
 // ==================== 事件类型 API ====================

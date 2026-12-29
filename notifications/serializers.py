@@ -46,3 +46,17 @@ class NotificationSerializer(serializers.ModelSerializer):
             'related_comment', 'related_comment_content', 'related_comment_author'
         ]
         read_only_fields = ['id', 'created_at']
+
+
+class AnnouncementRequestSerializer(serializers.Serializer):
+    content = serializers.CharField()
+    target = serializers.ChoiceField(choices=('all', 'selected'), default='all')
+    user_ids = serializers.ListField(
+        child=serializers.IntegerField(min_value=1, max_value=2**63 - 1),
+        required=False,
+    )
+
+    def validate(self, attrs):
+        if attrs['target'] == 'selected' and not attrs.get('user_ids'):
+            raise serializers.ValidationError({'user_ids': '请至少选择一个用户'})
+        return attrs

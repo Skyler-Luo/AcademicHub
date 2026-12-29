@@ -3,8 +3,26 @@
 
 提供通知创建和 WebSocket 推送的辅助功能
 """
+import re
+
+from django.db import transaction
 from channels.layers import get_channel_layer
 from asgiref.sync import async_to_sync
+
+
+def extract_mentions(content):
+    """按用户名的完整字符集匹配，避免把邮箱中的 @ 或用户名的前缀当作提及。"""
+    names = re.findall(r'(?<![\w.@+-])@([\w.@+-]+)', content)
+    return {name.rstrip('.') for name in names if name.rstrip('.')}
+
+
+def push_after_commit(notification, using=None):
+    # 推送失败不应让已提交的写入返回错误，Django 会记录回调异常。
+    def push():
+        if notification.pk is not None:
+            send_notification_to_websocket(notification)
+
+    transaction.on_commit(push, using=using, robust=True)
 
 
 def send_notification_to_websocket(notification):
@@ -66,20 +84,16 @@ def create_and_push_notification(user, content, notification_type,
     """
     from notifications.models import Notification
     
-    notification = Notification.objects.create(
+    return Notification.objects.create(
         user=user,
         content=content,
         notification_type=notification_type,
         related_article=related_article,
         related_comment=related_comment
     )
-    
-    # 通过 WebSocket 推送
-    send_notification_to_websocket(notification)
-    
-    return notification
 
 
+@transaction.atomic
 def bulk_create_and_push_notifications(notifications_data):
     """
     批量创建通知并通过 WebSocket 推送
@@ -97,25 +111,11 @@ def bulk_create_and_push_notifications(notifications_data):
     """
     from notifications.models import Notification
     
-    created_notifications = []
-    
-    for data in notifications_data:
-        notification = Notification(
-            user=data['user'],
-            content=data['content'],
-            notification_type=data['notification_type'],
-            related_article=data.get('related_article'),
-            related_comment=data.get('related_comment')
-        )
-        # 标记为已推送，避免 post_save 信号重复推送
-        notification._websocket_pushed = True
-        notification.save()
-        created_notifications.append(notification)
-        
-        # 通过 WebSocket 推送
-        send_notification_to_websocket(notification)
-    
-    return created_notifications
+    # bulk_create 不触发 post_save，需显式注册提交回调。
+    notifications = Notification.objects.bulk_create([Notification(**data) for data in notifications_data])
+    for notification in notifications:
+        push_after_commit(notification)
+    return notifications
 
 
 def create_or_update_like_notification(user, liker_username, notification_type, 
@@ -183,7 +183,7 @@ def create_or_update_like_notification(user, liker_username, notification_type,
         existing_notification.save()
         
         # 通过 WebSocket 推送更新
-        send_notification_to_websocket(existing_notification)
+        push_after_commit(existing_notification)
         
         return existing_notification
     else:

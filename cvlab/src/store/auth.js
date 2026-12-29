@@ -1,6 +1,9 @@
 import { defineStore } from 'pinia'
 import { apiClient, setToken, removeToken, getToken } from '@/services/api'
 
+const getRefreshToken = () => localStorage.getItem('refreshToken') || sessionStorage.getItem('refreshToken')
+let pendingRefresh
+
 export const useAuthStore = defineStore('auth', {
     state: () => ({
         isAuthenticated: false,
@@ -44,10 +47,14 @@ export const useAuthStore = defineStore('auth', {
                 // 更新 store 状态
                 this.token = access
 
-                this.user = { username: credentials.username }
-
-                // 获取用户信息
-                await this.fetchUser()
+                this.user = null
+                this.isAuthenticated = false
+                try {
+                    if (!await this.fetchUser()) return false
+                } catch (error) {
+                    if (getRefreshToken() === refresh) await this.logout()
+                    throw error
+                }
 
                 this.isAuthenticated = true
                 return true
@@ -65,15 +72,11 @@ export const useAuthStore = defineStore('auth', {
         },
 
         async fetchUser() {
-            try {
-                const response = await apiClient.get('/accounts/profile/')
-                this.user = response.data
-            } catch (error) {
-                // 如果获取用户信息失败，使用已有用户名占位
-                if (!this.user?.username) {
-                    this.user = { username: 'user' }
-                }
-            }
+            const session = getRefreshToken()
+            const response = await apiClient.get('/accounts/profile/')
+            if (!getToken() || session !== getRefreshToken()) return false
+            this.user = response.data
+            return true
         },
 
         async logout() {
@@ -89,56 +92,53 @@ export const useAuthStore = defineStore('auth', {
         },
 
         async checkAuth() {
-            let token = getToken()
-
-            if (!token) {
-                const refreshed = await this.refreshToken()
-                if (!refreshed) {
+            const session = getRefreshToken()
+            try {
+                if (!getToken() && !await this.refreshToken()) {
+                    if (getToken()) return false
                     this.isAuthenticated = false
                     this.user = null
                     this.token = null
                     return false
                 }
-                token = getToken()
-            }
-
-            if (!token) {
-                this.isAuthenticated = false
-                this.user = null
-                this.token = null
-                return false
-            }
-
-            this.token = token
-
-            try {
-                await this.fetchUser()
+                this.token = getToken()
+                if (!await this.fetchUser()) return false
                 this.isAuthenticated = true
                 return true
             } catch (error) {
-                this.logout()
+                if (session === getRefreshToken()) {
+                    this.isAuthenticated = false
+                    this.user = null
+                }
                 return false
             }
         },
 
         async refreshToken() {
-            // 优先从 localStorage 获取，如果没有则从 sessionStorage 获取
-            const refresh = localStorage.getItem('refreshToken') || sessionStorage.getItem('refreshToken')
+            const refresh = getRefreshToken()
             if (!refresh) return false
 
-            try {
-                const response = await apiClient.post('/token/refresh/', { refresh })
-                const { access } = response.data
-
-                // 根据 refresh token 的存储位置决定新 token 的存储位置
-                const remember = !!localStorage.getItem('refreshToken')
-                setToken(access, remember)
-                this.token = access
-                return true
-            } catch (error) {
-                this.logout()
-                return false
-            }
+            // 同一会话的并发请求共用一次刷新，退出登录后丢弃迟到的结果。
+            if (pendingRefresh?.token === refresh) return pendingRefresh.promise
+            const promise = apiClient.post('/token/refresh/', { refresh })
+                .then(({ data }) => {
+                    if (getRefreshToken() !== refresh || !data.access) return false
+                    setToken(data.access, !!localStorage.getItem('refreshToken'))
+                    this.token = data.access
+                    return true
+                })
+                .catch(error => {
+                    if ([400, 401].includes(error.response?.status)) {
+                        if (getRefreshToken() === refresh) this.logout()
+                        return false
+                    }
+                    throw error
+                })
+                .finally(() => {
+                    if (pendingRefresh?.promise === promise) pendingRefresh = undefined
+                })
+            pendingRefresh = { token: refresh, promise }
+            return promise
         }
     }
-}) 
+})

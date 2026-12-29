@@ -24,8 +24,8 @@ export * from './notifications'
 // 日程服务
 export * from './calendar'
 
-// 学习路径服务
-export * from './learning'
+// 数据分析服务
+export * from './analytics'
 
 // 搜索和统计服务
 export * from './search'

@@ -18,7 +18,7 @@ import highlight from '@bytemd/plugin-highlight'
 import math from '@bytemd/plugin-math'
 import mermaid from '@bytemd/plugin-mermaid'
 import { ElMessage } from 'element-plus'
-import { getToken } from '@/services/api'
+import { uploadArticleImage } from '@/services/articles'
 import 'bytemd/dist/index.css'
 import 'highlight.js/styles/github.css'
 import 'katex/dist/katex.css'
@@ -28,10 +28,6 @@ const props = defineProps({
   modelValue: {
     type: String,
     default: ''
-  },
-  uploadUrl: {
-    type: String,
-    default: '/api/articles/upload-image/'
   },
   placeholder: {
     type: String,
@@ -88,45 +84,15 @@ const handleChange = (value) => {
 const handleUploadImages = async (files) => {
   const uploadedUrls = []
   
-  // 获取认证 token
-  const token = getToken()
-  
-  if (!token) {
-    ElMessage.error('请先登录后再上传图片')
-    return uploadedUrls
-  }
-  
   for (const file of files) {
     try {
-      const formData = new FormData()
-      formData.append('image', file)
-      
-      const response = await fetch(props.uploadUrl, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        },
-        body: formData
-      })
-      
-      if (response.ok) {
-        const data = await response.json()
-        uploadedUrls.push({
-          url: data.url,
-          alt: file.name,
-          title: file.name
-        })
-        ElMessage.success(`图片 ${file.name} 上传成功`)
-      } else {
-        const errorData = await response.json().catch(() => ({}))
-        const errorMsg = errorData.detail || `上传失败 (${response.status})`
-        ElMessage.error(`图片 ${file.name} ${errorMsg}`)
-      }
-    } catch (error) {
-      ElMessage.error(`图片 ${file.name} 上传出错`)
+      const { url } = await uploadArticleImage(file)
+      uploadedUrls.push({ url, alt: file.name, title: file.name })
+      ElMessage.success(`图片 ${file.name} 上传成功`)
+    } catch {
+      // 客户端已显示本次失败原因，继续上传其它图片。
     }
   }
-  
   return uploadedUrls
 }
 </script>

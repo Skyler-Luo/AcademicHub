@@ -134,7 +134,7 @@
 
           <!-- 分页 -->
           <div class="pagination-container">
-            <el-pagination background layout="prev, pager, next, total" :total="totalArticles" :page-size="pageSize"
+            <el-pagination :pager-count="5" background layout="prev, pager, next, total" :total="totalArticles" :page-size="pageSize"
               :current-page="currentPage" @current-change="handlePageChange" />
           </div>
         </div>
@@ -147,6 +147,7 @@
 import { ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import 'element-plus/es/components/message-box/style/css'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowLeft, Plus, Document, Calendar, View, Star, Edit, Delete, Promotion } from '@element-plus/icons-vue'
 import { HandThumbUpIcon } from '@heroicons/vue/24/outline'
@@ -175,7 +176,9 @@ const formatDate = (dateStr) => {
 }
 
 // 获取文章列表
+let listRequest = 0
 const fetchArticles = async () => {
+  const request = ++listRequest
   loading.value = true
   try {
     const response = await getMyArticles({
@@ -183,12 +186,18 @@ const fetchArticles = async () => {
       pageSize: pageSize.value,
       status: statusFilter.value || undefined
     })
+    if (request !== listRequest) return
     articles.value = response.results
     totalArticles.value = response.count
   } catch (error) {
+    if (request !== listRequest) return
+    if (error.response?.status === 404 && currentPage.value > 1) {
+      currentPage.value = 1
+      return fetchArticles()
+    }
     ElMessage.error('获取文章列表失败')
   } finally {
-    loading.value = false
+    if (request === listRequest) loading.value = false
   }
 }
 
@@ -221,7 +230,8 @@ const publishArticle = async (article) => {
   try {
     await updateArticle(article.id, { status: 'published' })
     ElMessage.success(t('myArticles.publishSuccess'))
-    fetchArticles()
+    if (statusFilter.value === 'draft' && articles.value.length === 1 && currentPage.value > 1) currentPage.value--
+    await fetchArticles()
   } catch (error) {
   }
 }
@@ -232,7 +242,7 @@ const confirmDelete = (article) => {
     t('myArticles.deleteConfirm.message'),
     t('myArticles.deleteConfirm.title'),
     {
-      confirmButtonText: t('common.save'),
+      confirmButtonText: t('common.delete'),
       cancelButtonText: t('common.cancel'),
       type: 'warning'
     }
@@ -240,7 +250,8 @@ const confirmDelete = (article) => {
     try {
       await deleteArticle(article.id)
       ElMessage.success(t('myArticles.deleteConfirm.success'))
-      fetchArticles()
+      if (articles.value.length === 1 && currentPage.value > 1) currentPage.value--
+      await fetchArticles()
     } catch (error) {
     }
   }).catch(() => { })
@@ -595,29 +606,13 @@ onMounted(() => {
       }
 
       .article-meta {
-        flex-wrap: nowrap;
-        gap: 12px;
-        overflow-x: auto;
-        scrollbar-width: none;
-        padding-right: 8px;
-        min-width: 320px;
+        flex-wrap: wrap;
+        gap: 8px 12px;
 
-        &::-webkit-scrollbar {
-          display: none;
+        .meta-item {
+          min-width: 0;
+          white-space: nowrap;
         }
-      }
-
-      .meta-item {
-        min-width: 110px;
-        justify-content: flex-start;
-      }
-
-      .meta-view {
-        margin-left: auto;
-      }
-
-      .meta-like {
-        min-width: 90px;
       }
     }
 

@@ -101,7 +101,7 @@ const handleCategoryChange = (category) => {
 };
 
 onMounted(() => {
-    getPeopleList({ pageSize: 200 }).catch(() => []).then((list) => {
+    getPeopleList({ allPages: true, pageSize: 200 }).catch(() => []).then((list) => {
         allTeamMembers.value = Array.isArray(list) ? list : []
         nextTick(() => {
             initScrollAnimations()

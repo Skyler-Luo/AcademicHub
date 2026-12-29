@@ -295,3 +295,50 @@ a:hover {
         background-position: 0 0;
     }
 }
+
+// 限制弹窗本身的宽度，确保手机上能看见关闭和提交按钮。
+.el-overlay-dialog .el-dialog,
+.el-overlay .el-drawer,
+.el-overlay .el-message-box {
+    max-width: calc(100vw - 24px);
+}
+
+@media (max-width: 600px) {
+    .el-overlay-dialog .el-dialog {
+        margin-top: 5vh;
+        margin-bottom: 5vh;
+    }
+
+    main .el-pagination {
+        --el-pagination-button-width: 28px;
+        --el-pagination-button-height: 32px;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        max-width: 100%;
+        row-gap: 8px;
+    }
+
+    main .el-pagination.is-background :is(.btn-prev, .btn-next, .el-pager li) {
+        margin-inline: 1px;
+    }
+
+    main .el-pagination .el-pagination__total,
+    main .el-pagination .el-pagination__sizes {
+        order: -2;
+        margin: 0 6px;
+    }
+
+    // 总数和每页条数在第一行，两个翻页按钮始终与页码同行。
+    main .el-pagination:has(.el-pagination__sizes)::before {
+        content: '';
+        order: -1;
+        flex-basis: 100%;
+    }
+
+    main .el-pagination .el-pagination__total:last-child {
+        text-align: center;
+        flex-basis: 100%;
+        justify-content: center;
+    }
+}

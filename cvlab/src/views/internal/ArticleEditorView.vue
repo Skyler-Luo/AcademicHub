@@ -55,8 +55,8 @@
                         <div class="cover-upload">
                             <el-upload
                                 class="cover-uploader"
-                                :action="uploadUrl"
-                                :headers="uploadHeaders"
+                                :http-request="uploadCover"
+                                :disabled="busy"
                                 :show-file-list="false"
                                 :on-success="handleCoverSuccess"
                                 :on-error="handleCoverError"
@@ -73,6 +73,7 @@
                                 v-if="coverPreview" 
                                 type="danger" 
                                 text 
+                                :disabled="busy"
                                 @click="removeCover"
                             >
                                 移除封面
@@ -85,7 +86,7 @@
                         <el-form-item label="分类" prop="category_id" class="form-item-half">
                             <el-select 
                                 v-model="articleForm.category_id"
-                                placeholder="选择或创建分类..."
+                                :placeholder="authStore.user?.is_superuser ? '选择或创建分类...' : '选择分类...'"
                                 clearable
                                 filterable
                             >
@@ -96,7 +97,7 @@
                                     :value="category.id" 
                                 />
                             </el-select>
-                            <div class="category-actions">
+                            <div v-if="authStore.user?.is_superuser" class="category-actions">
                                 <el-button link type="primary" size="small" @click="openCategoryDialog">
                                     <el-icon><Plus /></el-icon>新增分类
                                 </el-button>
@@ -158,15 +159,17 @@
                         <el-button 
                             @click="saveAsDraft" 
                             :loading="savingDraft"
+                            :disabled="busy"
                         >
-                            保存草稿
+                            {{ isPublished ? '转为草稿' : '保存草稿' }}
                         </el-button>
                         <el-button 
                             type="primary" 
                             @click="publishArticle"
                             :loading="publishing"
+                            :disabled="busy"
                         >
-                            {{ isEdit ? '更新文章' : '发布文章' }}
+                            {{ isPublished ? '更新文章' : '发布文章' }}
                         </el-button>
                     </div>
                 </el-form>
@@ -180,28 +183,31 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, ArrowLeft } from '@element-plus/icons-vue'
 import MarkdownEditor from '@/components/internal/MarkdownEditor.vue'
-import { getArticle, createArticle, updateArticle, getCategories, getTags, createCategory } from '@/services/articles'
-import { getToken } from '@/services/api'
+import { canEditArticle, getArticle, uploadArticleCover, createArticle, updateArticle, getCategories, getTags, createCategory } from '@/services/articles'
+import { useAuthStore } from '@/store/auth'
 
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 
 // 返回文章列表
 const goBack = () => router.push('/community/articles')
 
 // 判断是编辑还是创建
 const articleId = route.params.id
-const isEdit = computed(() => !!articleId)
+const isEdit = !!articleId
 
 // 状态
 const loading = ref(false)
 const savingDraft = ref(false)
 const publishing = ref(false)
+const uploadingCover = ref(false)
+const busy = computed(() => loading.value || savingDraft.value || publishing.value || uploadingCover.value)
 const formRef = ref(null)
 const categories = ref([])
 const coverPreview = ref('')
@@ -225,6 +231,8 @@ const articleForm = reactive({
     meta_description: '',
     status: 'draft'
 })
+
+const isPublished = computed(() => articleForm.status === 'published')
 
 // 表单验证规则
 const formRules = {
@@ -256,16 +264,15 @@ const recommendedTags = computed(() => {
     return []
 })
 
-// 上传配置
-const uploadUrl = computed(() => {
-    const baseUrl = process.env.VUE_APP_API_BASE || '/api'
-    return `${baseUrl}/articles/cover-images/`
-})
-
-const uploadHeaders = computed(() => {
-    const token = getToken()
-    return token ? { Authorization: `Bearer ${token}` } : {}
-})
+// 封面与正文保存共用认证和令牌刷新流程。
+const uploadCover = async ({ file }) => {
+    uploadingCover.value = true
+    try {
+        return await uploadArticleCover(file)
+    } finally {
+        uploadingCover.value = false
+    }
+}
 
 // 获取分类列表
 const fetchCategories = async () => {
@@ -283,6 +290,7 @@ const openCategoryDialog = () => {
 
 // 创建分类
 const handleCreateCategory = async () => {
+    if (categoryCreating.value) return
     const name = newCategoryName.value.trim()
     if (!name) {
         ElMessage.warning('请输入分类名称')
@@ -313,11 +321,16 @@ const fetchTags = async () => {
 
 // 获取文章详情（编辑模式）
 const fetchArticle = async () => {
-    if (!isEdit.value) return
+    if (!isEdit) return
     
     loading.value = true
     try {
-        const article = await getArticle(articleId)
+        const article = await getArticle(articleId, { countView: false })
+        if (!canEditArticle(article, authStore.user)) {
+            ElMessage.warning('没有编辑这篇文章的权限')
+            await router.replace(`/community/articles/${articleId}`)
+            return
+        }
         articleForm.title = article.title
         articleForm.summary = article.summary || ''
         articleForm.body = article.body || ''
@@ -328,10 +341,7 @@ const fetchArticle = async () => {
         articleForm.meta_description = article.meta_description || ''
         articleForm.status = article.status
         
-        // 设置封面预览
-        if (article.cover_image?.content) {
-            coverPreview.value = article.cover_image.content
-        }
+        coverPreview.value = article.cover_image?.image || ''
     } catch (error) {
         ElMessage.error('获取文章详情失败')
         router.push('/community/articles')
@@ -359,7 +369,7 @@ const beforeCoverUpload = (file) => {
 // 封面图上传成功
 const handleCoverSuccess = (response) => {
     articleForm.cover_image_id = response.id
-    coverPreview.value = response.content || response.url
+    coverPreview.value = response.image
     ElMessage.success('封面图上传成功')
 }
 
@@ -376,22 +386,36 @@ const removeCover = () => {
 
 // 保存为草稿
 const saveAsDraft = async () => {
+    if (busy.value) return
     savingDraft.value = true
     try {
+        if (!articleForm.title.trim() || !articleForm.body.trim()) {
+            ElMessage.warning('请填写标题和正文后再保存草稿')
+            return
+        }
+        if (isPublished.value) {
+            await ElMessageBox.confirm(
+                '转为草稿后，其他读者将无法查看这篇文章。当前修改会一并保存。',
+                '将已发布的文章转为草稿？',
+                { confirmButtonText: '转为草稿', cancelButtonText: '取消', type: 'warning' }
+            )
+        }
         const data = {
             ...articleForm,
             status: 'draft'
         }
-        if (isEdit.value) {
+        if (isEdit) {
             await updateArticle(articleId, data)
+            articleForm.status = 'draft'
             ElMessage.success('草稿已保存')
         } else {
             const result = await createArticle(data)
             ElMessage.success('草稿已保存')
             // 跳转到编辑页面
-            router.replace(`/community/articles/edit/${result.id}`)
+            await router.replace(`/community/articles/edit/${result.id}`)
         }
     } catch (error) {
+        if (error.response?.status === 404) ElMessage.error('原文章已不存在，无法保存草稿')
     } finally {
         savingDraft.value = false
     }
@@ -399,18 +423,18 @@ const saveAsDraft = async () => {
 
 // 发布文章
 const publishArticle = async () => {
-    // 表单验证
-    const valid = await formRef.value.validate().catch(() => false)
-    if (!valid) return
+    if (busy.value) return
     publishing.value = true
     try {
+        const valid = await formRef.value.validate().catch(() => false)
+        if (!valid) return
         const data = {
             ...articleForm,
             status: 'published'
         }
-        if (isEdit.value) {
+        if (isEdit) {
             await updateArticle(articleId, data)
-            ElMessage.success('文章已更新')
+            ElMessage.success(isPublished.value ? '文章已更新' : '文章已发布')
             // 更新后返回文章详情页
             router.push(`/community/articles/${articleId}`)
         } else {
@@ -420,6 +444,7 @@ const publishArticle = async () => {
             router.push(`/community/articles/${result.id}`)
         }
     } catch (error) {
+        if (error.response?.status === 404) ElMessage.error('原文章已不存在，无法更新文章')
     } finally {
         publishing.value = false
     }

@@ -1,3 +1,4 @@
+from django.db import transaction
 from rest_framework import serializers
 from articles.models import Article, Category, Tag, CoverImage, ArticleLike, ArticleFavorite
 from accounts.serializers import UserDescSerializer
@@ -63,6 +64,13 @@ class CoverImageSerializer(serializers.ModelSerializer):
         fields = ['id', 'url', 'image', 'uploaded_at']
 
 
+class TagListField(serializers.ListField):
+    child = serializers.CharField(max_length=60)
+
+    def to_representation(self, value):
+        return [tag.text for tag in value.all()]
+
+
 class ArticleBaseSerializer(serializers.HyperlinkedModelSerializer):
     """
     文章序列化器父类，用于文章的创建、更新和列表展示
@@ -73,12 +81,7 @@ class ArticleBaseSerializer(serializers.HyperlinkedModelSerializer):
     category = CategorySerializer(read_only=True)
     category_id = serializers.IntegerField(write_only=True, allow_null=True, required=False)
     # 标签字段：若标签不存在则自动创建
-    tags = serializers.SlugRelatedField(
-        queryset=Tag.objects.all(),
-        many=True,
-        required=False,
-        slug_field='text'
-    )
+    tags = TagListField(required=False)
     # 封面图：嵌套显示和对应的外键ID
     cover_image = CoverImageSerializer(read_only=True)
     cover_image_id = serializers.IntegerField(write_only=True, allow_null=True, required=False)
@@ -122,19 +125,31 @@ class ArticleBaseSerializer(serializers.HyperlinkedModelSerializer):
         )
         return value
 
-    def to_internal_value(self, data):
-        tags_data = data.get('tags')
-        if isinstance(tags_data, list):
-            for text in tags_data:
-                if not Tag.objects.filter(text=text).exists():
-                    Tag.objects.create(text=text)
-        return super().to_internal_value(data)
+    @staticmethod
+    def resolve_tags(validated_data):
+        if 'tags' in validated_data:
+            validated_data['tags'] = [
+                Tag.objects.get_or_create(text=text)[0]
+                for text in dict.fromkeys(validated_data['tags'])
+            ]
+
+    @transaction.atomic
+    def create(self, validated_data):
+        self.resolve_tags(validated_data)
+        return super().create(validated_data)
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        self.resolve_tags(validated_data)
+        return super().update(instance, validated_data)
 
     def get_comment_count(self, obj):
-        return obj.comments.count()
+        return obj.list_comments if hasattr(obj, 'list_comments') else obj.comments.count()
 
     def get_is_liked(self, obj):
         """检查当前用户是否已点赞该文章"""
+        if hasattr(obj, 'user_liked'):
+            return obj.user_liked
         request = self.context.get('request')
         if request and request.user.is_authenticated:
             return ArticleLike.objects.filter(user=request.user, article=obj).exists()
@@ -142,6 +157,8 @@ class ArticleBaseSerializer(serializers.HyperlinkedModelSerializer):
 
     def get_is_favorited(self, obj):
         """检查当前用户是否已收藏该文章"""
+        if hasattr(obj, 'user_favorited'):
+            return obj.user_favorited
         request = self.context.get('request')
         if request and request.user.is_authenticated:
             return ArticleFavorite.objects.filter(user=request.user, article=obj).exists()
@@ -149,6 +166,8 @@ class ArticleBaseSerializer(serializers.HyperlinkedModelSerializer):
 
     def get_favorite_count(self, obj):
         """获取文章的收藏数"""
+        if hasattr(obj, 'list_favorites'):
+            return obj.list_favorites
         return ArticleFavorite.objects.filter(article=obj).count()
 
     class Meta:
@@ -171,6 +190,13 @@ class ArticleDetailSerializer(ArticleBaseSerializer):
     body_html = serializers.SerializerMethodField()
     toc_html = serializers.SerializerMethodField()
     comments = CommentSerializer(many=True, read_only=True)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        request = self.context.get('request')
+        if request and request.query_params.get('include_comments') == 'false':
+            fields.pop('comments', None)
+        return fields
 
     def get_body_html(self, obj):
         md_body, _ = obj.get_md()

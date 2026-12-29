@@ -12,10 +12,10 @@
                 <!-- 时间范围选择器 -->
                 <div class="time-range-selector" :class="{ 'is-english': locale === 'en' }">
                     <el-radio-group v-model="timeRange" @change="loadAllData">
-                        <el-radio-button label="7d">{{ t('analytics.timeRange.week') }}</el-radio-button>
-                        <el-radio-button label="30d">{{ t('analytics.timeRange.month') }}</el-radio-button>
-                        <el-radio-button label="90d">{{ t('analytics.timeRange.quarter') }}</el-radio-button>
-                        <el-radio-button label="365d">{{ t('analytics.timeRange.year') }}</el-radio-button>
+                        <el-radio-button value="7d">{{ t('analytics.timeRange.week') }}</el-radio-button>
+                        <el-radio-button value="30d">{{ t('analytics.timeRange.month') }}</el-radio-button>
+                        <el-radio-button value="90d">{{ t('analytics.timeRange.quarter') }}</el-radio-button>
+                        <el-radio-button value="365d">{{ t('analytics.timeRange.year') }}</el-radio-button>
                     </el-radio-group>
                 </div>
 
@@ -98,7 +98,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, nextTick, computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import * as echarts from 'echarts'
+import * as echarts from '@/plugins/charts'
 import 'echarts-wordcloud'
 import { 
     Document, User, ChatDotRound, View
@@ -204,14 +204,16 @@ const userComparisonChart = ref(null)
 const tagCloudChart = ref(null)
 
 let charts = []
+let requestId = 0
 
 // 加载数据
-onMounted(async () => {
-    await loadAllData()
+onMounted(() => {
+    loadAllData()
     window.addEventListener('resize', handleResize)
 })
 
 onUnmounted(() => {
+    ++requestId
     charts.forEach(chart => chart?.dispose())
     window.removeEventListener('resize', handleResize)
 })
@@ -226,13 +228,15 @@ watch(locale, () => {
 })
 
 const loadAllData = async () => {
+    const request = ++requestId
     try {
         const data = await getAnalyticsData(timeRange.value)
+        if (request !== requestId) return
         analyticsData.value = data
         
         // 等待 DOM 更新后初始化图表
         await nextTick()
-        initCharts(data)
+        if (request === requestId) initCharts(data)
     } catch (error) {
     }
 }

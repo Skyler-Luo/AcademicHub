@@ -33,6 +33,27 @@ class DocumentTests(APITestCase):
         refresh = RefreshToken.for_user(self.user)
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
 
+    def test_multi_type_filter_counts_before_pagination(self):
+        for name, mime in [('photo.jpg', 'image/jpeg'), ('chart.png', 'image/png')]:
+            Document.objects.create(description='image', author=self.user, file=name, file_type=mime)
+        params = {'page_size': 1, 'file_type__in': 'image/jpeg,image/png'}
+        url = reverse('document-list')
+        pages = [self.client.get(url, {**params, 'page': page}).data for page in (1, 2)]
+        self.assertEqual([page['count'] for page in pages], [2, 2])
+        self.assertEqual({page['results'][0]['file_type'] for page in pages}, {'image/jpeg', 'image/png'})
+        self.assertEqual(self.client.get(url, {'id': self.document.pk}).data['count'], 1)
+
+    def test_replacing_file_updates_type_and_preserves_long_office_mime(self):
+        mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        url = reverse('document-detail', args=[self.document.pk])
+        response = self.client.patch(url, {
+            'file': SimpleUploadedFile('paper.docx', b'test document', content_type=mime)
+        }, format='multipart')
+        self.assertEqual(response.status_code, 200)
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.file_type, mime)
+        self.assertGreaterEqual(Document._meta.get_field('file_type').max_length, len(mime))
+
     def test_create_document(self):
         """测试创建文档"""
         url = reverse('document-list')
@@ -93,11 +114,30 @@ class DocumentTests(APITestCase):
         response = self.client.patch(url, data, format='json')
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
+    def test_size_is_reported_for_uploaded_file(self):
+        url = reverse('document-detail', args=[self.document.id])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['file_size'], len(b'%PDF-1.4\n%EOF'))
+
+    def test_missing_file_does_not_break_list_or_download(self):
+        missing = Document.objects.create(
+            author=self.user, description='原文件已丢失', file='documents/missing.pdf', file_type='application/pdf',
+        )
+        url = reverse('document-list')
+        response = self.client.get(url, {'id': missing.id})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIsNone(response.data['results'][0]['file_size'])
+        download = self.client.get(reverse('document-download', args=[missing.id]))
+        self.assertEqual(download.status_code, status.HTTP_404_NOT_FOUND)
+
     def test_document_download(self):
         """测试文档下载"""
         url = reverse('document-download', args=[self.document.id])
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.addCleanup(response.close)
+        self.assertEqual(b''.join(response.streaming_content), b'%PDF-1.4\n%EOF')
         self.assertTrue(response['Content-Disposition'].startswith('attachment; filename="test'))
         self.assertTrue(response['Content-Disposition'].endswith('.pdf"'))
 

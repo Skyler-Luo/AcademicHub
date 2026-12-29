@@ -1,11 +1,10 @@
 from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
 from django.db.models import Q
 from rest_framework import status, generics
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound
-from rest_framework.permissions import AllowAny, IsAuthenticated, IsAuthenticatedOrReadOnly
+from rest_framework.permissions import AllowAny, IsAdminUser, IsAuthenticated, IsAuthenticatedOrReadOnly
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -32,27 +31,20 @@ class UserViewSet(viewsets.ModelViewSet):
     queryset = CustomUser.objects.all().order_by('username')
     serializer_class = UserRegisterSerializer
     lookup_field = 'username'
+    lookup_value_regex = r'[\w.@+-]+'
 
     def get_permissions(self):
-        """根据请求方法设置权限"""
-        if self.request.method == "POST":
-            self.permission_classes = [AllowAny]
-        else:
-            self.permission_classes = [IsAuthenticatedOrReadOnly, IsSelfOrReadOnly]
-        return super().get_permissions()
-
-    def perform_create(self, serializer):
-        """创建用户时自动分配'普通用户'组"""
-        user = serializer.save()
-        if not user.is_superuser:
-            normal_group, _ = Group.objects.get_or_create(name="普通用户")
-            user.groups.add(normal_group)
+        # 手工绑定的路由和路由器生成的路由需要使用相同的动作权限。
+        if self.action in ('create', 'login'):
+            return [AllowAny()]
+        if self.action in ('list', 'sorted'):
+            return [IsAdminUser()]
+        if self.action in ('profile', 'change_password', 'info'):
+            return [IsAuthenticated(), IsSelfOrReadOnly()]
+        return [IsAuthenticatedOrReadOnly(), IsSelfOrReadOnly()]
 
     def list(self, request, *args, **kwargs):
         """限制普通用户访问列表视图，支持搜索"""
-        if not request.user.is_staff:
-            return Response(status=status.HTTP_403_FORBIDDEN)
-        
         # 支持搜索功能
         queryset = self.get_queryset()
         search = request.query_params.get('search', '')

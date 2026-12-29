@@ -31,8 +31,8 @@
             😀
           </el-button>
         </el-tooltip>
-        <el-tooltip content="上传图片 (最多3张)" placement="top">
-          <el-button size="small" @click="triggerImageUpload">
+        <el-tooltip v-if="maxImages > 0" :content="`上传图片 (最多${maxImages}张)`" placement="top">
+          <el-button size="small" :disabled="submitting || readingImages" @click="triggerImageUpload">
             📷
           </el-button>
         </el-tooltip>
@@ -57,6 +57,7 @@
     <div class="editor-content">
       <el-input
         ref="textareaRef"
+        :disabled="submitting"
         v-model="content"
         type="textarea"
         :rows="rows"
@@ -82,7 +83,8 @@
       >
         <img :src="image.url" :alt="image.name" />
         <el-button 
-          class="remove-btn" 
+          class="remove-btn"
+          :disabled="submitting"
           type="danger" 
           size="small" 
           circle
@@ -95,6 +97,7 @@
     
     <!-- 隐藏的文件输入 -->
     <input
+      v-if="maxImages > 0"
       ref="fileInputRef"
       type="file"
       accept="image/*"
@@ -107,7 +110,7 @@
     <div class="editor-footer">
       <span class="hint-text">支持 Markdown 格式</span>
       <div class="footer-actions">
-        <el-button v-if="showCancel" @click="handleCancel">取消</el-button>
+        <el-button v-if="showCancel" :disabled="submitting || readingImages" @click="handleCancel">取消</el-button>
         <el-button 
           type="primary" 
           :loading="submitting"
@@ -161,10 +164,6 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
-  uploadUrl: {
-    type: String,
-    default: '/api/comments/images/'
-  }
 })
 
 // Emits
@@ -182,10 +181,11 @@ const content = computed({
 const showEmojiPicker = ref(false)
 const showPreview = ref(false)
 const uploadedImages = ref([])
+const readingImages = ref(false)
 
 // 是否可以提交
 const canSubmit = computed(() => {
-  return content.value.trim().length > 0 || uploadedImages.value.length > 0
+  return !props.submitting && !readingImages.value && (content.value.trim().length > 0 || uploadedImages.value.length > 0)
 })
 
 // 切换表情选择器
@@ -300,6 +300,17 @@ const triggerImageUpload = () => {
 // 处理图片选择
 const handleImageSelect = async (event) => {
   const files = Array.from(event.target.files || [])
+  event.target.value = ''
+  if (props.submitting || readingImages.value || !files.length) return
+  readingImages.value = true
+  try {
+    await readImages(files)
+  } finally {
+    readingImages.value = false
+  }
+}
+
+const readImages = async files => {
   const remainingSlots = props.maxImages - uploadedImages.value.length
   
   if (files.length > remainingSlots) {
@@ -329,9 +340,6 @@ const handleImageSelect = async (event) => {
       ElMessage.error(`上传 ${file.name} 失败`)
     }
   }
-  
-  // 清空文件输入
-  event.target.value = ''
 }
 
 // 上传图片 - 转换为 Base64
@@ -348,7 +356,7 @@ const uploadImage = async (file) => {
       })
     }
     
-    reader.onerror = () => {
+    reader.onabort = reader.onerror = () => {
       reject(new Error('读取文件失败'))
     }
     

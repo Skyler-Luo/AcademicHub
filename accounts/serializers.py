@@ -1,8 +1,16 @@
 from django.contrib.auth import get_user_model, authenticate
-from django.contrib.auth.models import Group
 from rest_framework import serializers
+from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 
 CustomUser = get_user_model()  # 获取自定义用户模型
+
+
+class SessionRefreshSerializer(TokenRefreshSerializer):
+    def validate(self, attrs):
+        # 刷新也校验账号状态及密码变更，避免签出无法使用的访问令牌。
+        JWTAuthentication().get_user(self.token_class(attrs['refresh']))
+        return super().validate(attrs)
 
 
 class UserDescSerializer(serializers.ModelSerializer):
@@ -20,8 +28,9 @@ class UserRegisterSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = CustomUser
-        fields = ['url', 'id', 'username', 'password', 'avatar', 'bio', 'school_name', 'major']
+        fields = ['url', 'id', 'username', 'password', 'email', 'avatar', 'bio', 'school_name', 'major']
         extra_kwargs = {
+            'email': {'write_only': True, 'required': False, 'allow_blank': True},
             'avatar': {'required': False},
             'bio': {'required': False},
             'school_name': {'required': False},
@@ -40,13 +49,7 @@ class UserRegisterSerializer(serializers.ModelSerializer):
         """创建用户时自动哈希密码，并加入普通用户组"""
 
         password = validated_data.pop('password')
-        user = CustomUser.objects.create_user(password=password, **validated_data)
-
-        # 自动分配"普通用户"组
-        normal_group, _ = Group.objects.get_or_create(name="普通用户")
-        user.groups.add(normal_group)
-
-        return user
+        return CustomUser.objects.create_user(password=password, **validated_data)
 
     def update(self, instance, validated_data):
         """支持用户信息更新"""

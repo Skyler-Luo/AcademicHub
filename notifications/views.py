@@ -1,16 +1,16 @@
-from rest_framework import viewsets, status
+from rest_framework import mixins, viewsets, status
 from rest_framework import permissions
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAdminUser
 from django.contrib.auth import get_user_model
 from .models import Notification
-from .serializers import NotificationSerializer
+from .serializers import AnnouncementRequestSerializer, NotificationSerializer
 
 CustomUser = get_user_model()
 
 
-class NotificationViewSet(viewsets.ModelViewSet):
+class NotificationViewSet(mixins.DestroyModelMixin, viewsets.ReadOnlyModelViewSet):
     """获取当前用户的通知"""
     queryset = Notification.objects.all()
     serializer_class = NotificationSerializer
@@ -18,7 +18,9 @@ class NotificationViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         """只返回当前用户的通知"""
-        queryset = Notification.objects.filter(user=self.request.user).order_by('-created_at')
+        queryset = Notification.objects.filter(user=self.request.user).select_related(
+            'related_article', 'related_comment__author'
+        ).order_by('-created_at', '-pk')
         # 支持未读筛选
         is_read = self.request.query_params.get('is_read')
         if is_read is not None:
@@ -58,34 +60,18 @@ class NotificationViewSet(viewsets.ModelViewSet):
         - target: 目标用户类型 'all'(所有用户) 或 'selected'(指定用户)，默认 'all'
         - user_ids: 指定用户ID列表（当 target='selected' 时必填）
         """
-        content = request.data.get('content')
-        target = request.data.get('target', 'all')
-        user_ids = request.data.get('user_ids', [])
-        
-        if not content:
-            return Response(
-                {'error': '公告内容不能为空'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
-        
-        # 获取目标用户
-        if target == 'selected':
-            # 指定用户
-            if not user_ids:
-                return Response(
-                    {'error': '请至少选择一个用户'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
-            users = CustomUser.objects.filter(id__in=user_ids)
-            if users.count() != len(user_ids):
-                return Response(
-                    {'error': '部分用户ID无效'},
-                    status=status.HTTP_400_BAD_REQUEST
-                )
+        serializer = AnnouncementRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        content = data['content']
+        if data['target'] == 'selected':
+            user_ids = data['user_ids']
+            users = list(CustomUser.objects.filter(pk__in=user_ids))
+            if len(users) != len(user_ids):
+                return Response({'error': '部分用户ID无效或重复'}, status=status.HTTP_400_BAD_REQUEST)
         else:
-            # 所有用户
             users = CustomUser.objects.all()
-        
+
         # 批量创建通知
         from .utils import bulk_create_and_push_notifications
         

@@ -6,6 +6,8 @@ import json
 from urllib.parse import parse_qs
 from channels.generic.websocket import AsyncWebsocketConsumer
 from channels.db import database_sync_to_async
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.tokens import AccessToken
 from rest_framework_simplejwt.exceptions import TokenError
 from django.contrib.auth import get_user_model
@@ -102,6 +104,8 @@ class NotificationConsumer(AsyncWebsocketConsumer):
             
         try:
             data = json.loads(text_data)
+            if not isinstance(data, dict):
+                return
             message_type = data.get('type')
             
             if message_type == 'ping':
@@ -112,7 +116,12 @@ class NotificationConsumer(AsyncWebsocketConsumer):
             elif message_type == 'mark_read':
                 # 标记通知已读（可选功能）
                 notification_id = data.get('notification_id')
-                if notification_id:
+                if isinstance(notification_id, str) and notification_id.isascii() and notification_id.isdigit() and len(notification_id) <= 19:
+                    notification_id = int(notification_id)
+                if type(notification_id) is int and 0 < notification_id < 2**63:
+                    if not await self.session_is_current():
+                        await self.close(code=4002)
+                        return
                     await self.mark_notification_read(notification_id)
         except json.JSONDecodeError:
             pass
@@ -124,12 +133,20 @@ class NotificationConsumer(AsyncWebsocketConsumer):
         当有新通知时，通过 channel_layer 发送到此方法
         然后推送给客户端
         """
+        # 已打开的连接在账号停用或修改密码后停止接收新通知。
+        if not await self.session_is_current():
+            await self.close(code=4002)
+            return
         # 发送通知给 WebSocket 客户端
         await self.send(text_data=json.dumps({
             'type': 'notification',
             'notification': event['notification']
         }))
     
+    @database_sync_to_async
+    def session_is_current(self):
+        return CustomUser.objects.filter(pk=self.user.pk, is_active=True, password=self.user.password).exists()
+
     @database_sync_to_async
     def get_user_from_token(self, token):
         """
@@ -142,18 +159,8 @@ class NotificationConsumer(AsyncWebsocketConsumer):
             CustomUser 实例或 None
         """
         try:
-            # 验证 token
-            access_token = AccessToken(token)
-            user_id = access_token['user_id']
-            
-            # 获取用户
-            user = CustomUser.objects.get(id=user_id)
-            return user
-        except TokenError as e:
-            return None
-        except CustomUser.DoesNotExist:
-            return None
-        except Exception as e:
+            return JWTAuthentication().get_user(AccessToken(token))
+        except (TokenError, AuthenticationFailed, KeyError, ValueError, TypeError, OverflowError):
             return None
     
     @database_sync_to_async

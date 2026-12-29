@@ -7,119 +7,57 @@ from django.db.models.signals import post_save
 from django.dispatch import receiver
 from comments.models import Comment
 from accounts.models import CustomUser
-from .utils import bulk_create_and_push_notifications
-import re
+from .utils import bulk_create_and_push_notifications, extract_mentions, push_after_commit
 
 
 @receiver(post_save, sender=Comment)
 def create_comment_notification(sender, instance, created, **kwargs):
-    """当评论创建时，给文章作者、被回复者、提及的用户以及全体成员发送通知
-    
-    通知规则：
-    1. 被回复时，通知被回复的用户
-    2. 被评论时，通知文章作者
-    3. @提及用户时，通知被提及的用户
-    4. @all时，通知所有用户
-    
-    """
-    # 忽略未使用的参数
-    _ = sender
-    
-    if created:
-        notifications_data = []
-        notified_users = set()  # 记录已通知的用户，避免重复通知
-        
-        if instance.parent and instance.parent.author != instance.author:
-            parent_author = instance.parent.author
-            if parent_author.id not in notified_users:
-                notifications_data.append({
-                    'user': parent_author,
-                    'content': f"{instance.author.username} 回复了您的评论: {instance.content[:50]}",
-                    'notification_type': 'reply',  # 使用 reply 类型
-                    'related_article': instance.article,
-                    'related_comment': instance
-                })
-                notified_users.add(parent_author.id)
-        
-        # 如果是回复评论，也通知文章作者（除非文章作者就是被回复者或评论者）
-        article_author = instance.article.author
-        if article_author != instance.author and article_author.id not in notified_users:
-            # 区分是直接评论还是回复中的评论
-            if instance.parent:
-                content = f"{instance.author.username} 在您的文章《{instance.article.title}》中回复了评论"
-            else:
-                content = f"{instance.author.username} 评论了您的文章《{instance.article.title}》: {instance.content[:50]}"
-            
-            notifications_data.append({
-                'user': article_author,
-                'content': content,
-                'notification_type': 'comment',
-                'related_article': instance.article,
-                'related_comment': instance
-            })
-            notified_users.add(article_author.id)
+    """回复、文章评论、提及依次处理，每人最多收到一条能打开的通知。"""
+    if not created or kwargs.get('raw'):
+        return
 
-        # 3. 检查评论中的@提及，发送通知给被提及的用户
-        mentions = re.findall(r'@(\w+)', instance.content)
-        all_users = None  # 延迟加载
+    article = instance.article
+    author = instance.author
+    notifications = []
+    notified = {instance.author_id}
 
-        for mention in mentions:
-            if mention == "all":  # 检测到@all时，给所有用户发送通知
-                if all_users is None:
-                    all_users = CustomUser.objects.exclude(id=instance.author.id)
-                for user in all_users:
-                    if user.id not in notified_users:
-                        notifications_data.append({
-                            'user': user,
-                            'content': f"全体成员公告: {instance.content[:50]}",
-                            'notification_type': 'mention',
-                            'related_article': instance.article,
-                            'related_comment': instance
-                        })
-                        notified_users.add(user.id)
-            else:
-                try:
-                    user = CustomUser.objects.get(username=mention)
-                    if user.id not in notified_users and user != instance.author:
-                        notifications_data.append({
-                            'user': user,
-                            'content': f"您被@了：{instance.content[:50]}",
-                            'notification_type': 'mention',
-                            'related_article': instance.article,
-                            'related_comment': instance
-                        })
-                        notified_users.add(user.id)
-                except CustomUser.DoesNotExist:
-                    pass  # 如果用户不存在，忽略
+    def add(user, kind, content):
+        if not user.is_active or user.pk in notified:
+            return
+        if not article.is_published() and user.pk != article.author_id and not user.is_superuser:
+            return
+        notifications.append({
+            'user': user, 'content': content, 'notification_type': kind,
+            'related_article': article, 'related_comment': instance,
+        })
+        notified.add(user.pk)
 
-        # 批量创建通知并通过 WebSocket 推送
-        if notifications_data:
-            bulk_create_and_push_notifications(notifications_data)
+    if instance.parent_id:
+        add(instance.parent.author, 'reply', f"{author.username} 回复了您的评论: {instance.content[:50]}")
+        add(article.author, 'comment', f"{author.username} 在您的文章《{article.title}》中回复了评论")
+    else:
+        add(article.author, 'comment', f"{author.username} 评论了您的文章《{article.title}》: {instance.content[:50]}")
 
+    mentions = extract_mentions(instance.content)
+    if mentions:
+        recipients = CustomUser.objects.filter(is_active=True)
+        if not article.is_published():
+            # 文章作者已在上面处理，其他普通读者无法查看草稿。
+            recipients = recipients.filter(is_superuser=True)
+        if 'all' in mentions:
+            message = f"全体成员公告: {instance.content[:50]}"
+        else:
+            recipients = recipients.filter(username__in=mentions)
+            message = f"您被@了：{instance.content[:50]}"
+        for user in recipients:
+            add(user, 'mention', message)
+
+    if notifications:
+        bulk_create_and_push_notifications(notifications)
 
 
 @receiver(post_save, sender='notifications.Notification')
-def push_notification_on_create(sender, instance, created, **kwargs):
-    """当通知创建时，通过 WebSocket 推送给用户
-    
-    这个信号处理器确保所有通过 Notification.objects.create() 创建的通知
-    都会被推送到 WebSocket
-    
-    注意：通过 bulk_create_and_push_notifications 创建的通知已经在那里推送了，
-    所以这里需要避免重复推送。我们通过检查 kwargs 中的标记来实现。
-    
-    """
-    # 忽略未使用的参数
-    _ = sender
-    
-    # 如果是通过 bulk_create_and_push_notifications 创建的，跳过
-    # 因为那个函数已经处理了推送
-    if kwargs.get('raw', False):
-        return
-    
-    if created:
-        # 检查是否已经通过其他方式推送过
-        # 使用一个简单的标记来避免重复推送
-        if not getattr(instance, '_websocket_pushed', False):
-            from .utils import send_notification_to_websocket
-            send_notification_to_websocket(instance)
+def push_notification_on_create(sender, instance, created, raw, using, **kwargs):
+    """所有普通创建操作统一在事务提交后推送一次。"""
+    if created and not raw:
+        push_after_commit(instance, using=using)

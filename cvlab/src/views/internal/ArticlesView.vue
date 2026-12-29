@@ -80,7 +80,7 @@
                         @click="viewArticle(article)" />
 
                     <div class="pagination-container">
-                        <el-pagination background layout="prev, pager, next, total" :total="totalArticles"
+                        <el-pagination :pager-count="5" background layout="prev, pager, next, total" :total="totalArticles"
                             :page-size="pageSize" :current-page="currentPage" @current-change="handlePageChange" />
                     </div>
                 </div>
@@ -122,7 +122,9 @@ const sortOptions = computed(() => [
 ])
 
 // 获取文章列表
+let listRequest = 0
 const fetchArticles = async () => {
+    const request = ++listRequest
     loading.value = true
     try {
         const response = await getArticles({
@@ -134,12 +136,18 @@ const fetchArticles = async () => {
             ordering: sortBy.value,
             status: 'published'  // 只显示已发布的文章
         })
+        if (request !== listRequest) return
         articles.value = response.results
         totalArticles.value = response.count
     } catch (error) {
+        if (request !== listRequest) return
+        if (error.response?.status === 404 && currentPage.value > 1) {
+            currentPage.value = 1
+            return fetchArticles()
+        }
         ElMessage.error('获取文章列表失败，请稍后重试')
     } finally {
-        loading.value = false
+        if (request === listRequest) loading.value = false
     }
 }
 

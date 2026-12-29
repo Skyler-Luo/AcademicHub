@@ -124,7 +124,7 @@ const handleSubmit = async () => {
   if (!formRef.value) return
   
   await formRef.value.validate(async (valid) => {
-    if (!valid) return
+    if (!valid || submitting.value) return
     
     submitting.value = true
     try {

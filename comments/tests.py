@@ -27,7 +27,8 @@ class CommentTests(APITestCase):
         # 创建测试文章（将 content 改为 body）
         cls.article = Article.objects.create(
             title='测试文章',
-            body='测试内容',  # 修改处
+            body='测试内容',
+            status='published',
             author=cls.user
         )
         # 创建测试评论
@@ -42,6 +43,25 @@ class CommentTests(APITestCase):
         refresh = RefreshToken.for_user(self.user)
         self.client.credentials(HTTP_AUTHORIZATION=f'Bearer {refresh.access_token}')
 
+    def test_comment_focus_resolves_nested_replies_and_stable_pages(self):
+        child = Comment.objects.create(author=self.user, article=self.article, content='reply', parent=self.comment)
+        reply = Comment.objects.create(author=self.user, article=self.article, content='nested', parent=child)
+        Comment.objects.bulk_create([
+            Comment(author=self.user, article=self.article, content=f'newer {n}', created=self.comment.created)
+            for n in range(20)
+        ])
+        params = {'article_id': self.article.id, 'page_size': 20, 'focus': reply.id}
+        url = reverse('comment-list')
+        data = self.client.get(url, params).data
+        self.assertEqual((data['page'], data['count']), (2, 21))
+        self.assertEqual([c['id'] for c in data['results']], [self.comment.id])
+        self.assertEqual(self.client.get(data['previous']).data['page'], 1)
+        self.assertEqual(self.client.get(url, {**params, 'page': 1}).data['page'], 1)
+        self.assertEqual(self.client.get(url, {**params, 'focus': 'invalid'}).status_code, 400)
+        other = Article.objects.create(title='Other', author=self.user, body='Body', status='published')
+        other_page = self.client.get(url, {**params, 'article_id': other.id}).data
+        self.assertEqual((other_page['page'], other_page['results']), (1, []))
+
     def test_create_comment(self):
         """测试创建评论"""
         url = reverse('comment-list')
@@ -53,6 +73,41 @@ class CommentTests(APITestCase):
         response = self.client.post(url, data, format='json')
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(Comment.objects.count(), 2)
+
+    def test_invalid_comment_links(self):
+        other = Article.objects.create(title='另一篇', body='内容', author=self.user)
+        for links in [{'article_id': other.pk, 'parent_id': self.comment.pk},
+                      {'article_id': self.article.pk, 'parent_id': 999999},
+                      {'article_id': 999999}]:
+            response = self.client.post(reverse('comment-list'), {'content': '回复', **links}, format='json')
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(Comment.objects.count(), 1)
+        detail = reverse('comment-detail', args=[self.comment.pk])
+        self.assertEqual(self.client.patch(detail, {'article_id': other.pk}, format='json').status_code, 400)
+        self.client.credentials()
+        self.assertEqual(self.client.get(detail).status_code, 200)
+        self.article.status = 'draft'
+        self.article.save()
+        self.assertEqual(self.client.get(detail).status_code, 404)
+
+    def test_image_only_and_invalid_images(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+
+        buffer = BytesIO()
+        Image.new('RGB', (8, 8)).save(buffer, format='PNG')
+        image = 'data:image/png;base64,' + base64.b64encode(buffer.getvalue()).decode()
+        url = reverse('comment-list')
+        data = {'article_id': self.article.pk, 'content': ''}
+        for images in ([], ['invalid'], [image, 'invalid'], [image] * 4):
+            response = self.client.post(url, {**data, 'uploaded_images': images}, format='json')
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(Comment.objects.count(), 1)
+        response = self.client.post(url, {**data, 'uploaded_images': [image]}, format='json')
+        self.assertEqual(response.status_code, 201)
+        self.assertTrue(response.data['has_image'])
+        self.assertEqual(len(response.data['images']), 1)
 
     def test_get_comment_list(self):
         """测试获取评论列表"""

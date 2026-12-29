@@ -23,7 +23,7 @@ vi.mock('axios', () => {
 })
 
 // Mock Element Plus
-vi.mock('element-plus', () => ({
+vi.mock('element-plus/es/components/message/index', () => ({
   ElMessage: {
     error: vi.fn()
   }
@@ -92,6 +92,14 @@ describe('API 服务层属性测试', () => {
         ),
         { numRuns: 100 }
       )
+    })
+
+    it('公开内容、注册、找回密码和令牌端点不应带有旧凭证', () => {
+      localStorage.setItem('token', 'expired')
+      for (const url of ['/public/news-items/', '/accounts/register/', '/accounts/password-reset/',
+                         '/accounts/password-reset/confirm/', '/token/', '/token/refresh/']) {
+        expect(requestInterceptor({ url, headers: {} }).headers.Authorization).toBeUndefined()
+      }
     })
 
     it('无 token 时不应添加 Authorization 头', () => {

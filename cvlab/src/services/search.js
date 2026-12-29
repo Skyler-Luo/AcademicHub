@@ -2,7 +2,7 @@
  * 搜索 API 服务
  * 提供全局搜索和仪表盘统计功能
  */
-import { apiClient, buildQueryParams } from './api'
+import { apiClient, buildQueryParams, getToken } from './api'
 
 /**
  * 全局搜索
@@ -26,24 +26,25 @@ export async function globalSearch(options = {}) {
 }
 
 // 仪表盘数据缓存 (避免重复请求)
-let dashboardCache = null
-let dashboardCacheTime = 0
-const CACHE_TTL = 30000 // 30秒缓存
+let dashboardCache
+const CACHE_TTL = 30000
 
-/**
- * 获取完整仪表盘数据 (带缓存)
- * @param {boolean} forceRefresh 强制刷新
- * @returns {Promise<Object>} 完整仪表盘数据
- */
-export async function getFullDashboard(forceRefresh = false) {
-  const now = Date.now()
-  if (!forceRefresh && dashboardCache && (now - dashboardCacheTime) < CACHE_TTL) {
-    return dashboardCache
+// 仪表盘四个组件并发加载时复用同一个请求，失败后允许立即重试。
+export function getFullDashboard(forceRefresh = false) {
+  const token = getToken()
+  if (!forceRefresh && token && dashboardCache?.token === token && Date.now() < dashboardCache.expires) {
+    return dashboardCache.promise
   }
-  const response = await apiClient.get('/search/dashboard/')
-  dashboardCache = response.data
-  dashboardCacheTime = now
-  return dashboardCache
+
+  const entry = { token, expires: Date.now() + CACHE_TTL }
+  entry.promise = apiClient.get('/search/dashboard/')
+    .then(response => response.data)
+    .catch(error => {
+      if (dashboardCache === entry) dashboardCache = null
+      throw error
+    })
+  dashboardCache = entry
+  return entry.promise
 }
 
 /**

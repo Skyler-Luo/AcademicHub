@@ -74,7 +74,7 @@ export async function deleteNotification(id) {
  * 创建公告通知（仅管理员）
  * @param {Object} data 公告数据
  * @param {string} data.content 公告内容
- * @param {string} data.target 目标用户类型 ('all' 或 'active')
+ * @param {string} data.target 目标用户类型 ('all' 或 'selected')
  * @returns {Promise<Object>} 创建结果
  */
 export async function createAnnouncement(data) {

@@ -75,6 +75,8 @@ class WebSocketService {
     }
 
     this.isManualClose = false
+    clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = null
 
     try {
       this.url = this.getWebSocketUrl()
@@ -92,25 +94,31 @@ class WebSocketService {
    * @private
    */
   _setupEventHandlers() {
-    this.ws.onopen = () => {
+    const socket = this.ws
+    socket.onopen = () => {
+      if (socket !== this.ws) return
       this.reconnectAttempts = 0
       this._notifyConnection(true)
     }
 
-    this.ws.onclose = (event) => {
+    socket.onclose = (event) => {
+      if (socket !== this.ws) return
+      this.ws = null
       this._notifyConnection(false)
 
       // 非手动关闭且有有效 token 时尝试重连
-      if (!this.isManualClose && getToken()) {
+      if (!this.ws && !this.isManualClose && ![4001, 4002].includes(event.code) && getToken()) {
         this._scheduleReconnect()
       }
     }
 
-    this.ws.onerror = (error) => {
+    socket.onerror = (error) => {
+      if (socket !== this.ws) return
       this._notifyError(error)
     }
 
-    this.ws.onmessage = (event) => {
+    socket.onmessage = (event) => {
+      if (socket !== this.ws) return
       try {
         const data = JSON.parse(event.data)
         this._notifyMessage(data)
@@ -141,6 +149,7 @@ class WebSocketService {
     )
 
     this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
       // 重连前检查是否还有有效的 token
       const token = getToken()
       if (!token) {
@@ -165,8 +174,10 @@ class WebSocketService {
     }
 
     if (this.ws) {
-      this.ws.close(1000, '用户主动断开')
+      const socket = this.ws
       this.ws = null
+      socket.close(1000, '用户主动断开')
+      this._notifyConnection(false)
     }
 
     this.reconnectAttempts = 0

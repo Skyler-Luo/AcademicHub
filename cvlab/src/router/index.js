@@ -1,5 +1,4 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import HomeView from '../views/public/HomeView.vue'
 import { useAuthStore } from '@/store/auth'
 
 /**
@@ -12,7 +11,7 @@ const routes = [
   {
     path: '/',
     name: 'home',
-    component: HomeView,
+    component: () => import(/* webpackChunkName: "home" */ '../views/public/HomeView.vue'),
     meta: { title: '首页' }
   },
   {
@@ -20,6 +19,12 @@ const routes = [
     name: 'login',
     component: () => import(/* webpackChunkName: "login" */ '../views/public/LoginView.vue'),
     meta: { title: '登录' }
+  },
+  {
+    path: '/reset-password',
+    name: 'resetPassword',
+    component: () => import(/* webpackChunkName: "login" */ '../views/public/LoginView.vue'),
+    meta: { title: '找回密码' }
   },
   {
     path: '/register',
@@ -195,20 +200,16 @@ router.beforeEach(async (to, from, next) => {
   const requiresAuth = to.meta.requiresAuth || to.path.startsWith('/community')
   const authStore = useAuthStore()
 
-  // 如果需要认证但用户未登录，重定向到登录页面
+  const guestOnly = to.name === 'login' || to.name === 'register'
+  if ((requiresAuth || guestOnly) && !authStore.isAuthenticated) {
+    await authStore.checkAuth()
+  }
   if (requiresAuth && !authStore.isAuthenticated) {
-    const isValid = await authStore.checkAuth()
-    if (isValid) {
-      next()
-      return
-    }
-    // token 无效或不存在，重定向到登录页面
     next({ name: 'login', query: { redirect: to.fullPath } })
-  } else if ((to.name === 'login' || to.name === 'register') && authStore.isAuthenticated) {
-    // 已登录用户访问登录页，重定向到社区首页
+  } else if (guestOnly && authStore.isAuthenticated) {
     next({ name: 'community' })
   } else {
-    next() // 不需要认证或已登录，继续访问
+    next()
   }
 })
 

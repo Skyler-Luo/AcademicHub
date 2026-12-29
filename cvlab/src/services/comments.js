@@ -14,14 +14,15 @@ import { apiClient, parsePaginatedResponse, buildQueryParams } from './api'
  * @returns {Promise<Object>} 分页评论列表
  */
 export async function getComments(options = {}) {
-  const { article_id, article, page = 1, pageSize = 20 } = options
+  const { article_id, article, page = 1, pageSize = 20, focus } = options
   const params = buildQueryParams({
     article_id: article_id ?? article,
-    page,
+    page: focus ? undefined : page,
+    focus,
     page_size: pageSize
   })
   const response = await apiClient.get('/comments/', { params })
-  return parsePaginatedResponse(response)
+  return { ...parsePaginatedResponse(response), page: response.data.page || page }
 }
 
 
@@ -55,6 +56,19 @@ export async function deleteComment(id) {
 export async function likeComment(id) {
   const response = await apiClient.post(`/comments/${id}/like/`)
   return response.data
+}
+
+// 点赞接口会切换状态，同一条评论的上次请求完成前不再次切换。
+export async function toggleCommentLike(comment) {
+  if (comment.likePending) return
+  comment.likePending = true
+  try {
+    const result = await likeComment(comment.id)
+    comment.is_liked = result.liked
+    comment.like_count = result.like_count
+  } finally {
+    comment.likePending = false
+  }
 }
 
 /**

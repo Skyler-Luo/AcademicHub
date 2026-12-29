@@ -3,7 +3,7 @@
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
       <!-- 文件上传区域 -->
       <el-form-item :label="t('resources.selectFile')" prop="file">
-        <el-upload ref="uploadRef" class="upload-area" drag :auto-upload="false" :limit="1"
+        <el-upload ref="uploadRef" :show-file-list="false" :disabled="uploading" class="upload-area" drag :auto-upload="false" :limit="1"
           :on-change="handleFileChange" :on-exceed="handleExceed" :before-upload="beforeUpload" :file-list="fileList">
           <template v-if="!selectedFile">
             <el-icon class="upload-icon">
@@ -19,7 +19,7 @@
           <template v-else>
             <div class="selected-file">
               <el-icon :style="{ color: fileTypeInfo.color }">
-                <component :is="fileTypeInfo.icon" />
+                <component :is="fileTypeInfo.icon === 'Picture' ? Picture : Document" />
               </el-icon>
               <div class="file-info">
                 <span class="file-name">{{ selectedFile.name }}</span>
@@ -66,8 +66,9 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
-import { UploadFilled, Close, Document, Picture, VideoCamera } from '@element-plus/icons-vue'
+// ElUpload 已按顺序引入上传和进度条样式，避免重复自动导入打乱顺序。
+import { ElMessage, ElProgress } from 'element-plus'
+import { UploadFilled, Close, Document, Picture } from '@element-plus/icons-vue'
 import {
   uploadDocument,
   validateFileType,
@@ -195,6 +196,7 @@ function removeFile() {
  * 提交上传
  */
 async function handleSubmit() {
+  if (uploading.value) return
   if (!selectedFile.value) {
     ElMessage.warning(t('resources.pleaseSelectFile'))
     return
@@ -202,6 +204,7 @@ async function handleSubmit() {
   if (formRef.value) {
     try {
       await formRef.value.validateField('description')
+      if (uploading.value || !selectedFile.value) return
     } catch (error) {
       return
     }

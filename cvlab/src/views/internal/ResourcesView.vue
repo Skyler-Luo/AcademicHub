@@ -12,7 +12,7 @@
         <!-- 工具栏 -->
         <div class="toolbar">
           <div class="toolbar-left">
-            <el-input v-model="searchQuery" :placeholder="t('common.search') || '搜索资源...'" prefix-icon="Search"
+            <el-input v-model="searchQuery" :placeholder="t('common.search') || '搜索资源...'" :prefix-icon="Search"
               clearable class="search-input" @keyup.enter="handleSearch" @clear="handleSearch" />
             <el-select v-model="selectedCategory" :placeholder="t('resources.filterByType') || '按类型筛选'" clearable
               class="type-filter" @change="handleFilterChange">
@@ -64,7 +64,7 @@
 
           <!-- 分页 -->
           <div v-if="total > pageSize" class="pagination-container">
-            <el-pagination v-model:current-page="currentPage" :page-size="pageSize" :total="total"
+            <el-pagination :pager-count="5" v-model:current-page="currentPage" :page-size="pageSize" :total="total"
               layout="prev, pager, next" @current-change="handlePageChange" />
           </div>
         </template>
@@ -81,10 +81,12 @@
 
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import 'element-plus/es/components/message-box/style/css'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Upload } from '@element-plus/icons-vue'
+import { Search, Upload } from '@element-plus/icons-vue'
 import ResourceCard from '@/components/internal/ResourceCard.vue'
 import ResourceUploader from '@/components/internal/ResourceUploader.vue'
 import {
@@ -96,6 +98,11 @@ import {
 } from '@/services/documents'
 
 const { t } = useI18n()
+
+const route = useRoute()
+const router = useRouter()
+const documentId = ref(null)
+let requestId = 0
 
 // 状态
 const loading = ref(false)
@@ -115,6 +122,7 @@ const fileCategories = FILE_CATEGORIES
  * 加载文档列表
  */
 async function loadDocuments() {
+  const request = ++requestId
   loading.value = true
   try {
     // 将分类转换为 MIME 类型列表
@@ -126,14 +134,20 @@ async function loadDocuments() {
     const result = await getDocuments({
       page: currentPage.value,
       pageSize: pageSize.value,
-      search: searchQuery.value || undefined,
+      id: documentId.value,
+      search: documentId.value ? undefined : searchQuery.value.trim() || undefined,
       fileTypes: fileTypes
     })
+    if (request !== requestId) return
     documents.value = result.results
     total.value = result.count
-  } catch (error) {
+  } catch {
+    if (request === requestId) {
+      documents.value = []
+      total.value = 0
+    }
   } finally {
-    loading.value = false
+    if (request === requestId) loading.value = false
   }
 }
 
@@ -141,8 +155,12 @@ async function loadDocuments() {
  * 搜索处理
  */
 function handleSearch() {
-  currentPage.value = 1
-  loadDocuments()
+  const q = searchQuery.value.trim() || undefined
+  if (documentId.value || q !== route.query.q) {
+    router.replace({ path: route.path, query: { q } })
+  } else {
+    handleFilterChange()
+  }
 }
 
 /**
@@ -170,7 +188,7 @@ async function handleDownload(doc) {
     await downloadDocument(doc.id, filename)
     ElMessage.success(t('resources.downloadStarted') || '下载已开始')
   } catch (error) {
-    ElMessage.error(t('resources.downloadFailed') || '下载失败')
+    ElMessage.error(t(error.response?.status === 404 ? 'resources.fileMissing' : 'resources.downloadFailed'))
   }
 }
 
@@ -191,10 +209,10 @@ async function handleDelete(doc) {
 
     await deleteDocument(doc.id)
     ElMessage.success(t('resources.deleteSuccess') || '删除成功')
+    if (documents.value.length === 1 && currentPage.value > 1) currentPage.value--
     loadDocuments()
-  } catch (error) {
-    if (error !== 'cancel') {
-    }
+  } catch {
+    // 取消确认时无需提示，接口错误由请求拦截器反馈。
   }
 }
 
@@ -204,7 +222,7 @@ async function handleDelete(doc) {
 function handleUploadSuccess() {
   showUploadDialog.value = false
   ElMessage.success(t('resources.uploadSuccess') || '上传成功')
-  loadDocuments()
+  handleFilterChange()
 }
 
 /**
@@ -216,9 +234,12 @@ function resetUploadForm() {
   }
 }
 
-onMounted(() => {
-  loadDocuments()
-})
+watch(() => route.query, query => {
+  searchQuery.value = typeof query.q === 'string' ? query.q : ''
+  documentId.value = typeof query.document === 'string' && /^\d+$/.test(query.document) ? query.document : null
+  if (documentId.value) selectedCategory.value = ''
+  handleFilterChange()
+}, { immediate: true })
 </script>
 
 
